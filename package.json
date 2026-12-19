@@ -4,6 +4,11 @@
   "private": true,
   "type": "module",
   "description": "Design, generate, verify, audit, and upgrade project-specific harness constraints.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fakeyang/harness-kit.git"
+  },
   "bin": {
     "harness-kit": "./src/cli/main.ts"
   },

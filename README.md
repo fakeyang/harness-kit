@@ -34,3 +34,7 @@ pnpm run harness -- upgrade --root fixtures/ts-minimal
 ```
 
 See [docs/architecture.md](docs/architecture.md), [docs/lifecycle.md](docs/lifecycle.md), [docs/manifest.md](docs/manifest.md), and [docs/upgrade.md](docs/upgrade.md).
+
+## License
+
+[MIT](LICENSE) © 2026 YangCai
