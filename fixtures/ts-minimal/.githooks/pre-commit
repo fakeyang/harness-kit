@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+
+pnpm exec oxlint .
+pnpm exec prettier --check .
+node scripts/check-no-empty-catch.mjs

@@ -1,0 +1,199 @@
+export const MANIFEST_SCHEMA_VERSION = 1;
+export const TOOL_NAME = 'harness-kit';
+export const TOOL_VERSION = '0.1.0';
+export const MANIFEST_PATH = '.harness/manifest.json';
+
+export type Ownership = 'managed' | 'seeded' | 'manual';
+
+export type ConstraintCategory =
+  | 'lint'
+  | 'format'
+  | 'typecheck'
+  | 'test'
+  | 'coverage'
+  | 'architecture'
+  | 'style'
+  | 'docs'
+  | 'snapshot'
+  | 'performance'
+  | 'compatibility'
+  | 'security';
+
+export type ConstraintStage = 'pre-commit' | 'pre-push' | 'ci';
+export type ConstraintMode = 'report' | 'ratchet' | 'enforce';
+export type SelftestMode = 'smoke' | 'fixture';
+export type StackName = 'typescript-node' | 'python' | 'unknown';
+export type PackageManagerName = 'pnpm' | 'npm' | 'yarn' | 'bun';
+export type ChangeAction = 'create' | 'update' | 'merge' | 'delete' | 'skip';
+export type AuditSeverity = 'error' | 'warning' | 'info';
+
+export interface SelftestSpec {
+  mode: SelftestMode;
+  command?: string[];
+  positiveArgs?: string[];
+  negativeArgs?: string[];
+  negativeMustContain?: string;
+}
+
+export interface ConstraintDefinition {
+  id: string;
+  title: string;
+  description: string;
+  category: ConstraintCategory;
+  stages: ConstraintStage[];
+  mode: ConstraintMode;
+  checkCommand: string[];
+  remediation: string;
+  selftest: SelftestSpec;
+}
+
+export interface ManifestConstraint {
+  id: string;
+  title: string;
+  category: ConstraintCategory;
+  stages: ConstraintStage[];
+  mode: ConstraintMode;
+  checkCommand: string[];
+  remediation: string;
+  selftest: SelftestSpec;
+}
+
+export interface ManifestFile {
+  path: string;
+  templateId: string;
+  templateVersion: number;
+  ownership: Ownership;
+  sha256: string;
+  mode?: number;
+}
+
+export interface ProjectManifest {
+  schemaVersion: number;
+  generator: {
+    name: string;
+    version: string;
+  };
+  project: {
+    name: string;
+    stack: StackName;
+    packageManager: PackageManagerName | null;
+  };
+  preset: string;
+  constraints: ManifestConstraint[];
+  files: ManifestFile[];
+  hooks?: {
+    path: string;
+    installed: boolean;
+  };
+}
+
+export interface ProjectFacts {
+  root: string;
+  name: string;
+  stack: StackName;
+  packageManager: PackageManagerName | null;
+  hasPackageJson: boolean;
+  hasTsconfig: boolean;
+  hasGit: boolean;
+  existingFiles: string[];
+  ciFiles: string[];
+}
+
+export interface RenderContext {
+  projectName: string;
+  packageManager: PackageManagerName;
+}
+
+export interface FileSpec {
+  path: string;
+  templateId: string;
+  ownership: Ownership;
+  mode?: number;
+}
+
+export interface AdapterPlan {
+  constraints: ConstraintDefinition[];
+  files: FileSpec[];
+  requiredPackages: string[];
+}
+
+export interface TemplateDefinition {
+  id: string;
+  version: number;
+  description: string;
+  render(context: RenderContext): string;
+}
+
+export interface StackAdapter {
+  readonly id: string;
+  readonly stack: StackName;
+  readonly displayName: string;
+  readonly templates: readonly TemplateDefinition[];
+  buildPlan(facts: ProjectFacts): AdapterPlan;
+  template(id: string): TemplateDefinition | undefined;
+}
+
+export interface PlannedChange {
+  path: string;
+  action: ChangeAction;
+  ownership: Ownership;
+  expectedHash?: string;
+  content?: string;
+  sha256?: string;
+  mode?: number;
+  reason: string;
+  requiresConfirmation?: boolean;
+}
+
+export interface ChangeSet {
+  schemaVersion: 1;
+  command: 'init' | 'upgrade';
+  root: string;
+  changes: PlannedChange[];
+  manifest?: ProjectManifest;
+}
+
+export interface AuditFinding {
+  severity: 'error' | 'warning' | 'info';
+  code: string;
+  message: string;
+  path?: string;
+  constraintId?: string;
+}
+
+export interface AuditReport {
+  schemaVersion: 1;
+  root: string;
+  findings: AuditFinding[];
+  summary: {
+    errors: number;
+    warnings: number;
+    info: number;
+  };
+}
+
+export interface SelftestResult {
+  constraintId: string;
+  mode: SelftestMode;
+  passed: boolean;
+  checks: Array<{
+    label: string;
+    passed: boolean;
+    exitCode: number | null;
+    output: string;
+  }>;
+}
+
+export interface UpgradeSuggestion {
+  constraintId: string;
+  title: string;
+  reason: string;
+}
+
+export interface UpgradePlan {
+  schemaVersion: 1;
+  root: string;
+  changes: PlannedChange[];
+  suggestions: UpgradeSuggestion[];
+  manifest?: ProjectManifest;
+}

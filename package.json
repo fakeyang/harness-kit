@@ -1,0 +1,23 @@
+{
+  "name": "harness-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Design, generate, verify, audit, and upgrade project-specific harness constraints.",
+  "bin": {
+    "harness-kit": "./src/cli/main.ts"
+  },
+  "scripts": {
+    "harness": "node src/cli/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts",
+    "check": "pnpm run typecheck && pnpm run test"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

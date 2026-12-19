@@ -1,0 +1,438 @@
+{
+  "schemaVersion": 1,
+  "generator": {
+    "name": "harness-kit",
+    "version": "0.1.0"
+  },
+  "project": {
+    "name": "ts-minimal",
+    "stack": "typescript-node",
+    "packageManager": "pnpm"
+  },
+  "preset": "minimal",
+  "constraints": [
+    {
+      "id": "ts/lint",
+      "title": "Lint TypeScript and JavaScript",
+      "category": "lint",
+      "stages": [
+        "pre-commit",
+        "ci"
+      ],
+      "mode": "enforce",
+      "checkCommand": [
+        "pnpm",
+        "exec",
+        "oxlint",
+        "."
+      ],
+      "remediation": "Fix the reported Oxlint findings; do not add a blanket suppression.",
+      "selftest": {
+        "mode": "fixture",
+        "command": [
+          "pnpm",
+          "exec",
+          "oxlint",
+          "--config",
+          ".oxlintrc.json",
+          "--no-ignore=config"
+        ],
+        "positiveArgs": [
+          ".harness/fixtures/lint/good.ts"
+        ],
+        "negativeArgs": [
+          ".harness/fixtures/lint/bad.ts"
+        ],
+        "negativeMustContain": "no-debugger"
+      }
+    },
+    {
+      "id": "ts/format",
+      "title": "Check formatting",
+      "category": "format",
+      "stages": [
+        "pre-commit",
+        "ci"
+      ],
+      "mode": "enforce",
+      "checkCommand": [
+        "pnpm",
+        "exec",
+        "prettier",
+        "--check",
+        "."
+      ],
+      "remediation": "Run the formatter, review the diff, and commit the formatted files.",
+      "selftest": {
+        "mode": "fixture",
+        "command": [
+          "pnpm",
+          "exec",
+          "prettier",
+          "--check",
+          "--config",
+          ".prettierrc.json",
+          "--ignore-path",
+          ".harness/fixtures/format/.prettierignore"
+        ],
+        "positiveArgs": [
+          ".harness/fixtures/format/good.ts"
+        ],
+        "negativeArgs": [
+          ".harness/fixtures/format/bad.ts"
+        ],
+        "negativeMustContain": "Code style issues found"
+      }
+    },
+    {
+      "id": "ts/typecheck",
+      "title": "Type check",
+      "category": "typecheck",
+      "stages": [
+        "pre-push",
+        "ci"
+      ],
+      "mode": "enforce",
+      "checkCommand": [
+        "pnpm",
+        "exec",
+        "tsc",
+        "--noEmit"
+      ],
+      "remediation": "Fix the type error or make the boundary validation explicit.",
+      "selftest": {
+        "mode": "fixture",
+        "command": [
+          "pnpm",
+          "exec",
+          "tsc",
+          "--noEmit",
+          "-p"
+        ],
+        "positiveArgs": [
+          ".harness/fixtures/typecheck/tsconfig.good.json"
+        ],
+        "negativeArgs": [
+          ".harness/fixtures/typecheck/tsconfig.bad.json"
+        ],
+        "negativeMustContain": "TS2322"
+      }
+    },
+    {
+      "id": "ts/test",
+      "title": "Run tests",
+      "category": "test",
+      "stages": [
+        "pre-push"
+      ],
+      "mode": "enforce",
+      "checkCommand": [
+        "pnpm",
+        "exec",
+        "vitest",
+        "run"
+      ],
+      "remediation": "Fix the failing test or the behavior it protects.",
+      "selftest": {
+        "mode": "fixture",
+        "command": [
+          "pnpm",
+          "exec",
+          "vitest",
+          "run",
+          "--config"
+        ],
+        "positiveArgs": [
+          ".harness/fixtures/test/vitest.good.config.ts"
+        ],
+        "negativeArgs": [
+          ".harness/fixtures/test/vitest.bad.config.ts"
+        ],
+        "negativeMustContain": "expected 1 to be 2"
+      }
+    },
+    {
+      "id": "ts/coverage",
+      "title": "Enforce coverage floor",
+      "category": "coverage",
+      "stages": [
+        "ci"
+      ],
+      "mode": "enforce",
+      "checkCommand": [
+        "pnpm",
+        "exec",
+        "vitest",
+        "run",
+        "--coverage"
+      ],
+      "remediation": "Add a meaningful test or lower the threshold deliberately, with an owner.",
+      "selftest": {
+        "mode": "fixture",
+        "command": [
+          "pnpm",
+          "exec",
+          "vitest",
+          "run",
+          "--coverage",
+          "--config"
+        ],
+        "positiveArgs": [
+          ".harness/fixtures/coverage-gate/vitest.good.config.ts"
+        ],
+        "negativeArgs": [
+          ".harness/fixtures/coverage-gate/vitest.bad.config.ts"
+        ],
+        "negativeMustContain": "does not meet global threshold"
+      }
+    },
+    {
+      "id": "ts/no-empty-catch",
+      "title": "Forbid empty catch blocks",
+      "category": "style",
+      "stages": [
+        "pre-commit",
+        "ci"
+      ],
+      "mode": "enforce",
+      "checkCommand": [
+        "node",
+        "scripts/check-no-empty-catch.mjs"
+      ],
+      "remediation": "Handle the error, log it, or record why it is safe to ignore.",
+      "selftest": {
+        "mode": "fixture",
+        "command": [
+          "node",
+          "scripts/check-no-empty-catch.mjs"
+        ],
+        "positiveArgs": [
+          ".harness/fixtures/no-empty-catch/good.ts"
+        ],
+        "negativeArgs": [
+          ".harness/fixtures/no-empty-catch/bad.ts"
+        ],
+        "negativeMustContain": "empty catch block"
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": ".oxlintrc.json",
+      "templateId": "ts/oxlint",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "933ff99215a4a8a3f4959e14e7cc094f86e765b046a489f3adf14d3fae78d4a6"
+    },
+    {
+      "path": ".prettierrc.json",
+      "templateId": "ts/prettier",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "ebe733191f06a29fdd34a4683327d9a36c008ed8da564d8e7def1c700d7463ff"
+    },
+    {
+      "path": ".prettierignore",
+      "templateId": "ts/prettier-ignore",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "a8915bb2e29025a12892ba033777706ccee573224a22278c454ba2b68abeb226"
+    },
+    {
+      "path": "tsconfig.json",
+      "templateId": "ts/tsconfig",
+      "templateVersion": 1,
+      "ownership": "seeded",
+      "sha256": "7b69c1d946af3a0f74acfe2f1ddf821195927df3a85961f932e2a07b0a02a1d5"
+    },
+    {
+      "path": "vitest.config.ts",
+      "templateId": "ts/vitest",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "f60bb580219028c84fbe8f784555db23738d3b45a056bd31c6295efc90940861"
+    },
+    {
+      "path": "scripts/check-no-empty-catch.mjs",
+      "templateId": "ts/no-empty-catch",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "a3e9a4b3e02056130bf913cb9b9b7440328ff5cd69cabfb8ebf899a61a23b1bb",
+      "mode": 493
+    },
+    {
+      "path": ".harness/fixtures/no-empty-catch/good.ts",
+      "templateId": "ts/no-empty-catch-good",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "804e4c0dbd8a2eeb2ef4f160aa32cdcc64b557e0bc3a6f436077bfe08ef78d82"
+    },
+    {
+      "path": ".harness/fixtures/no-empty-catch/bad.ts",
+      "templateId": "ts/no-empty-catch-bad",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "75c116d0999b4011e64cec83ac4e9e6c2e8177e9a390187cc969b634764899c3"
+    },
+    {
+      "path": ".harness/fixtures/lint/good.ts",
+      "templateId": "ts/lint-fixture-good",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "5d8f65d2774e206bc9f7a7a4ad39ca2dc563b5c31e46ab57ef4874961237ce29"
+    },
+    {
+      "path": ".harness/fixtures/lint/bad.ts",
+      "templateId": "ts/lint-fixture-bad",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "26fab121af51279f41bc183f7a651224c1b11eb45f11b7688816fcb7b60961b8"
+    },
+    {
+      "path": ".harness/fixtures/format/good.ts",
+      "templateId": "ts/format-fixture-good",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "6bd1e7bded589e602c6f85e674089cddca149112c9d548355d54b7df4e079a19"
+    },
+    {
+      "path": ".harness/fixtures/format/bad.ts",
+      "templateId": "ts/format-fixture-bad",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "e85d2e18402823be2ca8caf6dd3f5aefa83c25e58dd366aa63f48600a4639e15"
+    },
+    {
+      "path": ".harness/fixtures/format/.prettierignore",
+      "templateId": "ts/format-fixture-ignore",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "5e6a358446194903c71234b65848b815c3ea9df92f2e29a19be6300559a92b21"
+    },
+    {
+      "path": ".harness/fixtures/typecheck/good.ts",
+      "templateId": "ts/typecheck-fixture-good",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "5bebe5892144e93811698b7ea8f0b449227c33d057fd3c08294e32e94fe2524a"
+    },
+    {
+      "path": ".harness/fixtures/typecheck/bad.ts",
+      "templateId": "ts/typecheck-fixture-bad",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "63e3b0f3d3d2f18011bd5d464fc1c56c829599c923af0cfc033e7339b4ebf91b"
+    },
+    {
+      "path": ".harness/fixtures/typecheck/tsconfig.good.json",
+      "templateId": "ts/typecheck-fixture-config-good",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "95c361130dc8e80dccaeedda4836d8ef6280d8dc2522a7e1ce055e3836e4f632"
+    },
+    {
+      "path": ".harness/fixtures/typecheck/tsconfig.bad.json",
+      "templateId": "ts/typecheck-fixture-config-bad",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "113ebd822f1d091d04ccb2816fa8db8b025e79e700e34e3f45fe7c9f06d4b57a"
+    },
+    {
+      "path": ".harness/fixtures/test/good.test.ts",
+      "templateId": "ts/test-fixture-good",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "faef28c3387e39d9b2b56e8ba2c61b9631170684dc72d311d93a97585ef6fe05"
+    },
+    {
+      "path": ".harness/fixtures/test/bad.test.ts",
+      "templateId": "ts/test-fixture-bad",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "d274524f432006ae75288f670c0230f7a65ec5f14e455eaf83068f612bbe9013"
+    },
+    {
+      "path": ".harness/fixtures/test/vitest.good.config.ts",
+      "templateId": "ts/test-fixture-config-good",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "cc28a653a24d57ebb466283498487d32364f227269ffd4f8876e7e334e6023d2"
+    },
+    {
+      "path": ".harness/fixtures/test/vitest.bad.config.ts",
+      "templateId": "ts/test-fixture-config-bad",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "ee1695e86eb2e987f2907e071d5371fd11355f5ab6e6455b41860f36ff6fdff1"
+    },
+    {
+      "path": ".harness/fixtures/coverage-gate/good.ts",
+      "templateId": "ts/coverage-fixture-good",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "a968c8f2bbfa307017a7a4af8f5fe13762891e3fa754fc495b9c1d80a460f073"
+    },
+    {
+      "path": ".harness/fixtures/coverage-gate/good.test.ts",
+      "templateId": "ts/coverage-fixture-good-test",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "f562e9cdbf2b9899d19348f15b6ffa42821f865e3432107d714e1bc6efabdd51"
+    },
+    {
+      "path": ".harness/fixtures/coverage-gate/bad.ts",
+      "templateId": "ts/coverage-fixture-bad",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "9758c2a59acc4ddf77609dab28955d2368c164de100c9e3ed5485b64c04b8bfa"
+    },
+    {
+      "path": ".harness/fixtures/coverage-gate/bad.test.ts",
+      "templateId": "ts/coverage-fixture-bad-test",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "7f3fc90b2b124108f82afaca2bce5cb64740a759bb4897218e0ea6afff8e91a0"
+    },
+    {
+      "path": ".harness/fixtures/coverage-gate/vitest.good.config.ts",
+      "templateId": "ts/coverage-fixture-config-good",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "2a33d19c205579cb435f92ca5193ee2467257848148cba589a55888b76c4a9d5"
+    },
+    {
+      "path": ".harness/fixtures/coverage-gate/vitest.bad.config.ts",
+      "templateId": "ts/coverage-fixture-config-bad",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "c8f156cc0fc53650ae96899df92631acd86c2575f110d721b165d4fe56bf899a"
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "templateId": "ts/pre-commit",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "567f3519ba142e6e5200d091d4721d25de134b19de302a9e39d7f18543052568",
+      "mode": 493
+    },
+    {
+      "path": ".githooks/pre-push",
+      "templateId": "ts/pre-push",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "8e4682acbbeb83d0ac4a320a6f4f4a1c55578a4bb742bf42e9f01f59cad65b99",
+      "mode": 493
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "templateId": "ts/ci",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "6de21a21e066dc861b20674158468809ecab030f77934d1cd6ac16f336d7f7d6"
+    }
+  ],
+  "hooks": {
+    "path": ".githooks",
+    "installed": false
+  }
+}

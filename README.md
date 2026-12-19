@@ -1,0 +1,36 @@
+# harness-kit
+
+`harness-kit` is a standalone generator and auditor for project-specific harness constraints. It helps an agent and a project owner design constraints, generate repository-owned checks, verify that those checks can actually fail, audit drift, and upgrade generated artifacts safely.
+
+The generated artifacts are copied into the target project and remain owned by that project. The target project does not depend on `harness-kit` at runtime.
+
+## Current scope
+
+The first vertical slice supports TypeScript/Node projects and generates:
+
+- Oxlint lint configuration
+- Prettier format configuration
+- TypeScript type checking
+- Vitest tests and coverage
+- Positive and negative selftest fixtures for lint, format, typecheck, test, and coverage
+- A project-owned `no-empty-catch` check with positive and negative fixtures
+- Git hooks and a GitHub Actions workflow
+- `.harness/manifest.json`
+
+Python support arrives after the TypeScript flow is verified end to end.
+
+The first TypeScript slice pins `typescript@^6.0.3` because the project-owned `no-empty-catch` check uses the TypeScript 6 JavaScript compiler API. TypeScript 7 exposes a different native API; supporting it is a later adapter change.
+
+## Development
+
+```sh
+pnpm install
+pnpm run harness -- inspect --root fixtures/ts-minimal
+pnpm run harness -- plan --root fixtures/ts-minimal
+pnpm run harness -- init --root fixtures/ts-minimal
+pnpm run harness -- selftest --root fixtures/ts-minimal
+pnpm run harness -- audit --root fixtures/ts-minimal
+pnpm run harness -- upgrade --root fixtures/ts-minimal
+```
+
+See [docs/architecture.md](docs/architecture.md), [docs/lifecycle.md](docs/lifecycle.md), [docs/manifest.md](docs/manifest.md), and [docs/upgrade.md](docs/upgrade.md).

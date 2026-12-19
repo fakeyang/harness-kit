@@ -1,0 +1,594 @@
+import type {
+  PackageManagerName,
+  RenderContext,
+  TemplateDefinition,
+} from '../../core/types.ts';
+
+function packageCommand(packageManager: PackageManagerName, binary: string, ...args: string[]): string[] {
+  switch (packageManager) {
+    case 'pnpm':
+      return ['pnpm', 'exec', binary, ...args];
+    case 'npm':
+      return ['npx', binary, ...args];
+    case 'yarn':
+      return ['yarn', binary, ...args];
+    case 'bun':
+      return ['bunx', binary, ...args];
+  }
+}
+
+export function executableCommand(
+  packageManager: PackageManagerName,
+  binary: string,
+  ...args: string[]
+): string[] {
+  return packageCommand(packageManager, binary, ...args);
+}
+
+function shellCommand(packageManager: PackageManagerName, binary: string, ...args: string[]): string {
+  return packageCommand(packageManager, binary, ...args).join(' ');
+}
+
+const OXLINT = `{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript"],
+  "categories": {
+    "correctness": "error"
+  },
+  "options": {
+    "reportUnusedDisableDirectives": "warn"
+  },
+  "env": {
+    "builtin": true
+  },
+  "ignorePatterns": ["**/node_modules/**", "**/dist/**", "**/coverage/**", "**/.harness/**"],
+  "overrides": [
+    {
+      "files": ["src/**/*.{ts,tsx}", "scripts/**/*.{ts,tsx,mjs}", "vitest.config.ts"],
+      "rules": {
+        "no-var": "error",
+        "prefer-const": "error",
+        "no-unused-vars": "error"
+      }
+    }
+  ]
+}
+`;
+
+const PRETTIER = `{
+  "semi": true,
+  "singleQuote": true,
+  "trailingComma": "all",
+  "printWidth": 100
+}
+`;
+
+const PRETTIER_IGNORE = `node_modules
+dist
+coverage
+pnpm-lock.yaml
+.harness
+.githooks
+`;
+
+const TSCONFIG = `{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "vitest.config.ts"],
+  "exclude": ["node_modules", "dist", "coverage", ".harness"]
+}
+`;
+
+const VITEST = `import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    include: ['src/**/*.test.ts'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'json-summary'],
+      include: ['src/**/*.ts'],
+      exclude: ['src/**/*.test.ts'],
+      thresholds: {
+        statements: 80,
+        branches: 80,
+        functions: 80,
+        lines: 80,
+      },
+    },
+  },
+});
+`;
+
+const NO_EMPTY_CATCH = `#!/usr/bin/env node
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { extname, join, relative } from 'node:path';
+import ts from 'typescript';
+
+const targets = process.argv.slice(2);
+const roots = targets.length > 0 ? targets : ['src'];
+const failures = [];
+
+if (typeof ts.createSourceFile !== 'function') {
+  console.error(
+    'check-no-empty-catch requires the TypeScript 6 JavaScript compiler API (typescript@^6.0.3).',
+  );
+  process.exit(1);
+}
+
+function isSourceFile(name) {
+  return /\\.(?:ts|tsx|mts|cts)$/.test(name) && !name.endsWith('.d.ts');
+}
+
+function collectFiles(root) {
+  if (!existsSync(root)) {
+    return [];
+  }
+
+  if (statSync(root).isFile()) {
+    return isSourceFile(root) ? [root] : [];
+  }
+
+  const files = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === 'coverage') {
+      continue;
+    }
+
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectFiles(path));
+    } else if (isSourceFile(path) && extname(path) !== '') {
+      files.push(path);
+    }
+  }
+  return files;
+}
+
+for (const root of roots) {
+  for (const file of collectFiles(root)) {
+    const text = readFileSync(file, 'utf8');
+    const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+
+    function visit(node) {
+      if (ts.isCatchClause(node) && node.block.statements.length === 0) {
+        const position = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+        failures.push({
+          file: relative(process.cwd(), file) || file,
+          line: position.line + 1,
+          column: position.character + 1,
+        });
+      }
+      ts.forEachChild(node, visit);
+    }
+
+    visit(sourceFile);
+  }
+}
+
+if (failures.length > 0) {
+  for (const failure of failures) {
+    console.error(
+      \`\${failure.file}:\${failure.line}:\${failure.column}: empty catch block. Handle the error or explain why it is safe to ignore.\`,
+    );
+  }
+  process.exitCode = 1;
+}
+`;
+
+const GOOD_CATCH = `try {
+  throw new Error('boom');
+} catch (error) {
+  console.error(error);
+}
+`;
+
+const BAD_CATCH = `try {
+  throw new Error('boom');
+} catch {
+}
+`;
+
+const LINT_FIXTURE_GOOD = `export const value = 1;
+`;
+
+const LINT_FIXTURE_BAD = `debugger;
+export const value = 1;
+`;
+
+const FORMAT_FIXTURE_GOOD = `export const value = { a: 1, b: 2 };
+console.log(value);
+`;
+
+const FORMAT_FIXTURE_BAD = `export const value={a:1,b:2}
+console.log(value)
+`;
+
+const FORMAT_FIXTURE_IGNORE = `# Intentionally empty: fixture checks replace the project ignore list.
+`;
+
+const TYPECHECK_FIXTURE_GOOD = `export const answer: number = 42;
+`;
+
+const TYPECHECK_FIXTURE_BAD = `export const answer: number = 'oops';
+`;
+
+const TYPECHECK_FIXTURE_CONFIG_GOOD = `{
+  "extends": "../../../tsconfig.json",
+  "include": ["./good.ts"],
+  "exclude": []
+}
+`;
+
+const TYPECHECK_FIXTURE_CONFIG_BAD = `{
+  "extends": "../../../tsconfig.json",
+  "include": ["./bad.ts"],
+  "exclude": []
+}
+`;
+
+const TEST_FIXTURE_GOOD = `import { describe, expect, it } from 'vitest';
+
+describe('fixture', () => {
+  it('passes', () => {
+    expect(1).toBe(1);
+  });
+});
+`;
+
+const TEST_FIXTURE_BAD = `import { describe, expect, it } from 'vitest';
+
+describe('fixture', () => {
+  it('fails on purpose', () => {
+    expect(1).toBe(2);
+  });
+});
+`;
+
+const COVERAGE_FIXTURE_GOOD = `export function add(left: number, right: number): number {
+  return left + right;
+}
+`;
+
+const COVERAGE_FIXTURE_GOOD_TEST = `import { describe, expect, it } from 'vitest';
+import { add } from './good';
+
+describe('add', () => {
+  it('adds two numbers', () => {
+    expect(add(1, 2)).toBe(3);
+  });
+});
+`;
+
+const COVERAGE_FIXTURE_BAD = `export function classify(value: number): string {
+  if (value > 0) {
+    return 'positive';
+  }
+  return 'non-positive';
+}
+`;
+
+const COVERAGE_FIXTURE_BAD_TEST = `import { describe, expect, it } from 'vitest';
+import { classify } from './bad';
+
+describe('classify', () => {
+  it('classifies positive numbers', () => {
+    expect(classify(1)).toBe('positive');
+  });
+});
+`;
+
+function vitestFixtureConfig(include: string, coverageInclude?: string): string {
+  const coverageBlock = coverageInclude === undefined
+    ? ''
+    : `      coverage: {
+        include: ['${coverageInclude}'],
+        exclude: [],
+      },
+`;
+
+  return `import { fileURLToPath } from 'node:url';
+import { defineConfig, mergeConfig } from 'vitest/config';
+import baseConfig from '../../../vitest.config.ts';
+
+export default mergeConfig(
+  baseConfig,
+  defineConfig({
+    test: {
+      root: fileURLToPath(new URL('.', import.meta.url)),
+      include: ['${include}'],
+${coverageBlock}    },
+  }),
+);
+`;
+}
+
+function hookCommand(packageManager: PackageManagerName): {
+  lint: string;
+  format: string;
+  typecheck: string;
+  test: string;
+  custom: string;
+} {
+  return {
+    lint: shellCommand(packageManager, 'oxlint', '.'),
+    format: shellCommand(packageManager, 'prettier', '--check', '.'),
+    typecheck: shellCommand(packageManager, 'tsc', '--noEmit'),
+    test: shellCommand(packageManager, 'vitest', 'run'),
+    custom: 'node scripts/check-no-empty-catch.mjs',
+  };
+}
+
+function preCommit(context: RenderContext): string {
+  const command = hookCommand(context.packageManager);
+  return `#!/bin/sh
+set -eu
+
+${command.lint}
+${command.format}
+${command.custom}
+`;
+}
+
+function prePush(context: RenderContext): string {
+  const command = hookCommand(context.packageManager);
+  return `#!/bin/sh
+set -eu
+
+${command.typecheck}
+${command.test}
+`;
+}
+
+function ci(context: RenderContext): string {
+  const command = hookCommand(context.packageManager);
+
+  if (context.packageManager === 'pnpm') {
+    return `name: Harness checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: ${command.lint}
+      - run: ${command.format}
+      - run: ${command.typecheck}
+      - run: ${shellCommand(context.packageManager, 'vitest', 'run', '--coverage')}
+      - run: ${command.custom}
+`;
+  }
+
+  if (context.packageManager === 'npm') {
+    return `name: Harness checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: ${command.lint}
+      - run: ${command.format}
+      - run: ${command.typecheck}
+      - run: ${shellCommand(context.packageManager, 'vitest', 'run', '--coverage')}
+      - run: ${command.custom}
+`;
+  }
+
+  return `# Harness checks
+# CI generation for ${context.packageManager} projects is not implemented yet.
+`;
+}
+
+export const typescriptTemplates: readonly TemplateDefinition[] = [
+  {
+    id: 'ts/oxlint',
+    version: 1,
+    description: 'Oxlint configuration',
+    render: () => OXLINT,
+  },
+  {
+    id: 'ts/prettier',
+    version: 1,
+    description: 'Prettier configuration',
+    render: () => PRETTIER,
+  },
+  {
+    id: 'ts/prettier-ignore',
+    version: 1,
+    description: 'Prettier ignore list',
+    render: () => PRETTIER_IGNORE,
+  },
+  {
+    id: 'ts/tsconfig',
+    version: 1,
+    description: 'Strict TypeScript configuration',
+    render: () => TSCONFIG,
+  },
+  {
+    id: 'ts/vitest',
+    version: 1,
+    description: 'Vitest and coverage configuration',
+    render: () => VITEST,
+  },
+  {
+    id: 'ts/no-empty-catch',
+    version: 1,
+    description: 'Project-owned no-empty-catch check',
+    render: () => NO_EMPTY_CATCH,
+  },
+  {
+    id: 'ts/no-empty-catch-good',
+    version: 1,
+    description: 'Positive fixture for the no-empty-catch check',
+    render: () => GOOD_CATCH,
+  },
+  {
+    id: 'ts/no-empty-catch-bad',
+    version: 1,
+    description: 'Negative fixture for the no-empty-catch check',
+    render: () => BAD_CATCH,
+  },
+  {
+    id: 'ts/lint-fixture-good',
+    version: 1,
+    description: 'Positive fixture for the Oxlint check',
+    render: () => LINT_FIXTURE_GOOD,
+  },
+  {
+    id: 'ts/lint-fixture-bad',
+    version: 1,
+    description: 'Negative fixture for the Oxlint check',
+    render: () => LINT_FIXTURE_BAD,
+  },
+  {
+    id: 'ts/format-fixture-good',
+    version: 1,
+    description: 'Positive fixture for the Prettier check',
+    render: () => FORMAT_FIXTURE_GOOD,
+  },
+  {
+    id: 'ts/format-fixture-bad',
+    version: 1,
+    description: 'Negative fixture for the Prettier check',
+    render: () => FORMAT_FIXTURE_BAD,
+  },
+  {
+    id: 'ts/format-fixture-ignore',
+    version: 1,
+    description: 'Ignore file used by the Prettier fixture selftest',
+    render: () => FORMAT_FIXTURE_IGNORE,
+  },
+  {
+    id: 'ts/typecheck-fixture-good',
+    version: 1,
+    description: 'Positive fixture for the TypeScript type check',
+    render: () => TYPECHECK_FIXTURE_GOOD,
+  },
+  {
+    id: 'ts/typecheck-fixture-bad',
+    version: 1,
+    description: 'Negative fixture for the TypeScript type check',
+    render: () => TYPECHECK_FIXTURE_BAD,
+  },
+  {
+    id: 'ts/typecheck-fixture-config-good',
+    version: 1,
+    description: 'TypeScript config for the positive typecheck fixture',
+    render: () => TYPECHECK_FIXTURE_CONFIG_GOOD,
+  },
+  {
+    id: 'ts/typecheck-fixture-config-bad',
+    version: 1,
+    description: 'TypeScript config for the negative typecheck fixture',
+    render: () => TYPECHECK_FIXTURE_CONFIG_BAD,
+  },
+  {
+    id: 'ts/test-fixture-good',
+    version: 1,
+    description: 'Positive fixture for the test check',
+    render: () => TEST_FIXTURE_GOOD,
+  },
+  {
+    id: 'ts/test-fixture-bad',
+    version: 1,
+    description: 'Negative fixture for the test check',
+    render: () => TEST_FIXTURE_BAD,
+  },
+  {
+    id: 'ts/test-fixture-config-good',
+    version: 1,
+    description: 'Vitest config for the positive test fixture',
+    render: () => vitestFixtureConfig('good.test.ts'),
+  },
+  {
+    id: 'ts/test-fixture-config-bad',
+    version: 1,
+    description: 'Vitest config for the negative test fixture',
+    render: () => vitestFixtureConfig('bad.test.ts'),
+  },
+  {
+    id: 'ts/coverage-fixture-good',
+    version: 1,
+    description: 'Positive source fixture for the coverage check',
+    render: () => COVERAGE_FIXTURE_GOOD,
+  },
+  {
+    id: 'ts/coverage-fixture-good-test',
+    version: 1,
+    description: 'Positive test fixture for the coverage check',
+    render: () => COVERAGE_FIXTURE_GOOD_TEST,
+  },
+  {
+    id: 'ts/coverage-fixture-bad',
+    version: 1,
+    description: 'Negative source fixture for the coverage check',
+    render: () => COVERAGE_FIXTURE_BAD,
+  },
+  {
+    id: 'ts/coverage-fixture-bad-test',
+    version: 1,
+    description: 'Negative test fixture for the coverage check',
+    render: () => COVERAGE_FIXTURE_BAD_TEST,
+  },
+  {
+    id: 'ts/coverage-fixture-config-good',
+    version: 1,
+    description: 'Vitest coverage config for the positive coverage fixture',
+    render: () => vitestFixtureConfig('good.test.ts', 'good.ts'),
+  },
+  {
+    id: 'ts/coverage-fixture-config-bad',
+    version: 1,
+    description: 'Vitest coverage config for the negative coverage fixture',
+    render: () => vitestFixtureConfig('bad.test.ts', 'bad.ts'),
+  },
+  {
+    id: 'ts/pre-commit',
+    version: 1,
+    description: 'Git pre-commit hook',
+    render: context => preCommit(context),
+  },
+  {
+    id: 'ts/pre-push',
+    version: 1,
+    description: 'Git pre-push hook',
+    render: context => prePush(context),
+  },
+  {
+    id: 'ts/ci',
+    version: 1,
+    description: 'GitHub Actions harness checks',
+    render: context => ci(context),
+  },
+];
