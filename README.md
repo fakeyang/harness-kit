@@ -1,5 +1,7 @@
 # harness-kit
 
+English | [简体中文](README.zh-CN.md)
+
 `harness-kit` is a standalone generator and auditor for project-specific harness constraints. It helps an agent and a project owner design constraints, generate repository-owned checks, verify that those checks can actually fail, audit drift, and upgrade generated artifacts safely.
 
 The generated artifacts are copied into the target project and remain owned by that project. The target project does not depend on `harness-kit` at runtime.
