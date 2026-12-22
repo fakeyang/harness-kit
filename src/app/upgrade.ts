@@ -2,7 +2,7 @@ import { applyChangeSet, type ApplyResult } from '../core/change-set.ts';
 import { commandToText } from '../core/commands.ts';
 import { fileExists, readTextFile } from '../core/files.ts';
 import { sha256 } from '../core/hash.ts';
-import { readManifestSnapshot } from '../core/manifest.ts';
+import { clearPendingMergeTarget, readManifestSnapshot } from '../core/manifest.ts';
 import { detectProject } from '../core/project.ts';
 import { TOOL_VERSION } from '../core/types.ts';
 import type {
@@ -146,7 +146,7 @@ export function planUpgrade(root: string): UpgradePlan {
       const existing = index >= 0 ? updatedFiles[index] : undefined;
       if (index >= 0 && existing !== undefined) {
         updatedFiles[index] = {
-          ...existing,
+          ...clearPendingMergeTarget(existing),
           templateVersion: template.version,
           sha256: nextHash,
         };
@@ -171,12 +171,21 @@ export function planUpgrade(root: string): UpgradePlan {
       const existing = index >= 0 ? updatedFiles[index] : undefined;
       if (index >= 0 && existing !== undefined) {
         updatedFiles[index] = {
-          ...existing,
+          ...clearPendingMergeTarget(existing),
           templateVersion: template.version,
           sha256: nextHash,
         };
       }
       continue;
+    }
+
+    const index = updatedFiles.findIndex((candidate) => candidate.path === file.path);
+    const existing = index >= 0 ? updatedFiles[index] : undefined;
+    if (index >= 0 && existing !== undefined) {
+      updatedFiles[index] = {
+        ...existing,
+        pendingMergeTargetSha256: disposition.currentHash,
+      };
     }
 
     changes.push({

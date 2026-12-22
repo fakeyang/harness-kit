@@ -2,7 +2,7 @@ import { applyChangeSet, type ApplyResult } from '../core/change-set.ts';
 import { HarnessError } from '../core/errors.ts';
 import { fileExists, readTextFile } from '../core/files.ts';
 import { sha256 } from '../core/hash.ts';
-import { readManifestSnapshot } from '../core/manifest.ts';
+import { clearPendingMergeTarget, readManifestSnapshot } from '../core/manifest.ts';
 import { detectProject } from '../core/project.ts';
 import { TOOL_VERSION } from '../core/types.ts';
 import type {
@@ -194,7 +194,7 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
             reason: `Recreate ${file.path} with remaining constraints`,
           });
           nextFiles.push({
-            ...file,
+            ...clearPendingMergeTarget(file),
             sha256: nextHash,
             templateVersion: template.version,
             ...(file.mode === undefined ? {} : { mode: file.mode }),
@@ -233,7 +233,7 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
           reason: `Re-render ${file.path} without retired constraints`,
         });
         nextFiles.push({
-          ...file,
+          ...clearPendingMergeTarget(file),
           sha256: nextHash,
           templateVersion: template.version,
         });
@@ -243,7 +243,7 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
           fileExists(root, existingSidecarPath) &&
           sha256(readTextFile(root, existingSidecarPath)) === nextHash
         ) {
-          nextFiles.push({ ...file });
+          nextFiles.push({ ...file, pendingMergeTargetSha256: currentHash });
           notices.push({
             kind: 'merge-sidecar',
             path: file.path,
@@ -262,7 +262,7 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
           reason: `${file.path} was modified locally; merge the version without retired constraints`,
           requiresConfirmation: true,
         });
-        nextFiles.push({ ...file });
+        nextFiles.push({ ...file, pendingMergeTargetSha256: currentHash });
         notices.push({
           kind: 'merge-sidecar',
           path: file.path,

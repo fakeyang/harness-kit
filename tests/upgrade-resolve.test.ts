@@ -303,6 +303,14 @@ test('resolve keeps baseline hash and templateVersion when target content was ne
 
   applyUpgrade(planUpgrade(root));
   assert.equal(existsSync(`${ignorePath}.new`), true);
+  assert.equal(
+    readManifest(root).files.find((file) => file.path === '.prettierignore')
+      ?.pendingMergeTargetSha256,
+    sha256(localContent),
+  );
+
+  const touched = new Date(Date.now() + 60_000);
+  utimesSync(ignorePath, touched, touched);
 
   const unmerged = planResolve(root);
   assert.deepEqual(
@@ -315,6 +323,7 @@ test('resolve keeps baseline hash and templateVersion when target content was ne
   const afterUnmerged = readManifest(root).files.find((file) => file.path === '.prettierignore');
   assert.equal(afterUnmerged?.templateVersion, 0);
   assert.equal(afterUnmerged?.sha256, baselineHash);
+  assert.equal(afterUnmerged?.pendingMergeTargetSha256, undefined);
   assert.equal(readFileSync(ignorePath, 'utf8'), localContent);
   assert.equal(
     auditProject(root).findings.some(
@@ -338,6 +347,98 @@ test('resolve keeps baseline hash and templateVersion when target content was ne
     2,
   );
   assert.equal(auditProject(root).summary.warnings, 0);
+});
+
+test('resolve recognizes non-identical manual merges by content change even with older mtime', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root);
+
+  const ignorePath = join(root, '.prettierignore');
+  const localContent = 'custom ignore content\n';
+  writeFileSync(ignorePath, localContent);
+  const manifest = readManifest(root);
+  const entry = manifest.files.find((file) => file.path === '.prettierignore');
+  assert.ok(entry);
+  entry.templateVersion = 0;
+  writeFileSync(join(root, '.harness', 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
+  applyUpgrade(planUpgrade(root));
+  const mergedContent = `${readFileSync(`${ignorePath}.new`, 'utf8')}# local addition after merge\n`;
+  writeFileSync(ignorePath, mergedContent);
+  const oldTime = new Date(Date.now() - 60_000);
+  utimesSync(ignorePath, oldTime, oldTime);
+
+  const resolvedPlan = planResolve(root);
+  assert.equal(resolvedPlan.warnings.length, 0);
+  assert.equal(
+    resolvedPlan.targets[0]?.templateVersion,
+    typescriptAdapter.template('ts/prettier-ignore')?.version,
+  );
+  applyResolve(resolvedPlan);
+
+  const after = readManifest(root).files.find((file) => file.path === '.prettierignore');
+  assert.equal(after?.sha256, sha256(mergedContent));
+  assert.equal(after?.templateVersion, typescriptAdapter.template('ts/prettier-ignore')?.version);
+  assert.equal(after?.pendingMergeTargetSha256, undefined);
+  assert.equal(readFileSync(ignorePath, 'utf8'), mergedContent);
+  assert.equal(auditProject(root).summary.warnings, 0);
+});
+
+test('resolve safely handles legacy sidecars without a recorded target hash', (t) => {
+  const makeLegacySidecar = (): { root: string; ignorePath: string; baselineHash: string } => {
+    const root = makeTypeScriptProject(t);
+    initializeProject(root);
+    const ignorePath = join(root, '.prettierignore');
+    writeFileSync(ignorePath, 'legacy local content\n');
+    const manifest = readManifest(root);
+    const entry = manifest.files.find((file) => file.path === '.prettierignore');
+    assert.ok(entry);
+    entry.templateVersion = 0;
+    const baselineHash = entry.sha256;
+    writeFileSync(
+      join(root, '.harness', 'manifest.json'),
+      `${JSON.stringify(manifest, null, 2)}\n`,
+    );
+    applyUpgrade(planUpgrade(root));
+
+    const legacy = readManifest(root);
+    const legacyEntry = legacy.files.find((file) => file.path === '.prettierignore');
+    assert.ok(legacyEntry);
+    delete legacyEntry.pendingMergeTargetSha256;
+    writeFileSync(join(root, '.harness', 'manifest.json'), `${JSON.stringify(legacy, null, 2)}\n`);
+    return { root, ignorePath, baselineHash };
+  };
+
+  const untouched = makeLegacySidecar();
+  const untouchedResolve = planResolve(untouched.root);
+  assert.equal(untouchedResolve.targets[0]?.templateVersion, 0);
+  assert.equal(untouchedResolve.warnings.length, 1);
+  applyResolve(untouchedResolve);
+  assert.equal(existsSync(`${untouched.ignorePath}.new`), false);
+  assert.equal(readFileSync(untouched.ignorePath, 'utf8'), 'legacy local content\n');
+  assert.equal(
+    readManifest(untouched.root).files.find((file) => file.path === '.prettierignore')?.sha256,
+    untouched.baselineHash,
+  );
+  assert.equal(
+    planUpgrade(untouched.root).changes.find((change) => change.path === '.prettierignore')?.action,
+    'merge',
+  );
+
+  const copied = makeLegacySidecar();
+  const sidecarContent = readFileSync(`${copied.ignorePath}.new`, 'utf8');
+  writeFileSync(copied.ignorePath, sidecarContent);
+  const copiedResolve = planResolve(copied.root);
+  assert.equal(copiedResolve.warnings.length, 0);
+  applyResolve(copiedResolve);
+  const copiedEntry = readManifest(copied.root).files.find(
+    (file) => file.path === '.prettierignore',
+  );
+  assert.equal(
+    copiedEntry?.templateVersion,
+    typescriptAdapter.template('ts/prettier-ignore')?.version,
+  );
+  assert.equal(copiedEntry?.sha256, sha256(sidecarContent));
 });
 
 test('upgrade skips a sidecar when local content already matches the new template bytes', (t) => {
@@ -366,4 +467,64 @@ test('upgrade skips a sidecar when local content already matches the new templat
     readManifest(root).files.find((file) => file.path === '.prettierignore')?.templateVersion,
     2,
   );
+});
+
+test('resolve treats a revert to baseline content as unmerged and allows a clean upgrade', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root);
+
+  const ignorePath = join(root, '.prettierignore');
+  const baselineContent = 'node_modules/\n# baseline v1 ignore\n';
+  writeFileSync(ignorePath, baselineContent);
+  const manifest = readManifest(root);
+  const entry = manifest.files.find((file) => file.path === '.prettierignore');
+  assert.ok(entry);
+  entry.sha256 = sha256(baselineContent);
+  entry.templateVersion = 0;
+  const baselineHash = entry.sha256;
+
+  writeFileSync(ignorePath, 'local custom content\n');
+  writeFileSync(join(root, '.harness', 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
+  applyUpgrade(planUpgrade(root));
+  assert.equal(existsSync(`${ignorePath}.new`), true);
+  assert.equal(
+    readManifest(root).files.find((file) => file.path === '.prettierignore')
+      ?.pendingMergeTargetSha256,
+    sha256('local custom content\n'),
+  );
+
+  writeFileSync(ignorePath, baselineContent);
+  const newerTime = new Date(Date.now() + 60_000);
+  utimesSync(ignorePath, newerTime, newerTime);
+
+  const resolvedPlan = planResolve(root);
+  assert.equal(resolvedPlan.targets[0]?.templateVersion, 0);
+  assert.equal(resolvedPlan.warnings.length, 1);
+  assert.match(resolvedPlan.warnings[0] ?? '', /restored to the recorded baseline hash/);
+  applyResolve(resolvedPlan);
+
+  assert.equal(existsSync(`${ignorePath}.new`), false);
+  assert.equal(readFileSync(ignorePath, 'utf8'), baselineContent);
+  const after = readManifest(root).files.find((file) => file.path === '.prettierignore');
+  assert.equal(after?.templateVersion, 0);
+  assert.equal(after?.sha256, baselineHash);
+  assert.equal(after?.pendingMergeTargetSha256, undefined);
+  assert.equal(
+    auditProject(root).findings.some(
+      (finding) =>
+        finding.code === 'template-update-available' && finding.path === '.prettierignore',
+    ),
+    true,
+  );
+
+  const retry = planUpgrade(root);
+  assert.equal(retry.changes.find((change) => change.path === '.prettierignore')?.action, 'update');
+  applyUpgrade(retry);
+  assert.equal(existsSync(`${ignorePath}.new`), false);
+  assert.equal(
+    readManifest(root).files.find((file) => file.path === '.prettierignore')?.templateVersion,
+    typescriptAdapter.template('ts/prettier-ignore')?.version,
+  );
+  assert.equal(auditProject(root).summary.warnings, 0);
 });
