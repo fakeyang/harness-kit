@@ -11,25 +11,38 @@ interface SelftestCheck {
 }
 
 function excerpt(result: CommandResult): string {
-  const output = `${result.stdout}${result.stderr}`.trim();
+  const output = [result.stdout, result.stderr]
+    .filter(part => part.length > 0)
+    .join('\n')
+    .trim();
   return output.length > 4_000 ? `${output.slice(0, 4_000)}\n…` : output;
 }
 
-function execute(root: string, command: string[], label: string): SelftestCheck {
+function execute(
+  root: string,
+  command: string[],
+  label: string,
+): { check: SelftestCheck; result: CommandResult | null } {
   try {
     const result = runCommand(root, command);
     return {
-      label,
-      passed: result.exitCode === 0,
-      exitCode: result.exitCode,
-      output: excerpt(result),
+      check: {
+        label,
+        passed: result.exitCode === 0,
+        exitCode: result.exitCode,
+        output: excerpt(result),
+      },
+      result,
     };
   } catch (error) {
     return {
-      label,
-      passed: false,
-      exitCode: null,
-      output: error instanceof HarnessError ? error.message : String(error),
+      check: {
+        label,
+        passed: false,
+        exitCode: null,
+        output: error instanceof HarnessError ? error.message : String(error),
+      },
+      result: null,
     };
   }
 }
@@ -54,18 +67,21 @@ function runFixtureCheck(root: string, spec: SelftestSpec, fallbackCommand: stri
   }
 
   const positive = execute(root, [...command, ...spec.positiveArgs], 'positive fixture must pass');
-  const negativeResult = execute(root, [...command, ...spec.negativeArgs], 'negative fixture must fail');
-  const expectedFailure = negativeResult.exitCode !== null
-    && negativeResult.exitCode !== 0
-    && negativeResult.output.includes(spec.negativeMustContain);
+  const negative = execute(root, [...command, ...spec.negativeArgs], 'negative fixture must fail');
+  const negativeResult = negative.result;
+  const expectedFailure = negative.check.exitCode !== null
+    && negative.check.exitCode !== 0
+    && negativeResult !== null
+    && (negativeResult.stdout.includes(spec.negativeMustContain)
+      || negativeResult.stderr.includes(spec.negativeMustContain));
 
   return [
-    positive,
+    positive.check,
     {
       label: 'negative fixture must fail with the expected finding',
       passed: expectedFailure,
-      exitCode: negativeResult.exitCode,
-      output: negativeResult.output,
+      exitCode: negative.check.exitCode,
+      output: negative.check.output,
     },
   ];
 }
@@ -76,7 +92,7 @@ export function runSelftests(root: string): SelftestResult[] {
   return manifest.constraints.map(constraint => {
     const checks = constraint.selftest.mode === 'fixture'
       ? runFixtureCheck(root, constraint.selftest, constraint.checkCommand)
-      : [execute(root, constraint.checkCommand, 'smoke run must pass')];
+      : [execute(root, constraint.checkCommand, 'smoke run must pass').check];
 
     return {
       constraintId: constraint.id,
