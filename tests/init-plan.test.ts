@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { auditProject } from '../src/app/audit.ts';
 import { initializeProject } from '../src/app/init.ts';
@@ -281,4 +281,46 @@ test('init --adopt preserves conflicting files as manual and plan respects manif
     (f) => f.code === 'file-modified' && f.path === '.prettierrc.json',
   );
   assert.equal(modified?.severity, 'info');
+});
+
+test('init --adopt records expected mode for hooks without chmodding them and audits exec bits', (t) => {
+  const executableRoot = makeTypeScriptProject(t);
+  mkdirSync(join(executableRoot, '.githooks'), { recursive: true });
+  const executableHook = join(executableRoot, '.githooks', 'pre-commit');
+  writeFileSync(executableHook, '#!/bin/sh\npnpm exec oxlint .\n');
+  chmodSync(executableHook, 0o755);
+
+  initializeProject(executableRoot, { constraints: ['ts/lint'], adopt: true });
+  const executableEntry = readManifest(executableRoot).files.find(
+    (file) => file.path === '.githooks/pre-commit',
+  );
+  assert.equal(executableEntry?.ownership, 'manual');
+  assert.equal(executableEntry?.mode, 0o755);
+  assert.equal(statSync(executableHook).mode & 0o777, 0o755);
+  assert.equal(
+    auditProject(executableRoot).findings.some(
+      (finding) => finding.code === 'file-mode-mismatch' && finding.path === '.githooks/pre-commit',
+    ),
+    false,
+  );
+
+  const nonExecutableRoot = makeTypeScriptProject(t);
+  mkdirSync(join(nonExecutableRoot, '.githooks'), { recursive: true });
+  const nonExecutableHook = join(nonExecutableRoot, '.githooks', 'pre-commit');
+  writeFileSync(nonExecutableHook, '#!/bin/sh\npnpm exec oxlint .\n');
+  chmodSync(nonExecutableHook, 0o644);
+
+  initializeProject(nonExecutableRoot, { constraints: ['ts/lint'], adopt: true });
+  assert.equal(statSync(nonExecutableHook).mode & 0o777, 0o644);
+  assert.equal(
+    readManifest(nonExecutableRoot).files.find((file) => file.path === '.githooks/pre-commit')
+      ?.mode,
+    0o755,
+  );
+  assert.equal(
+    auditProject(nonExecutableRoot).findings.some(
+      (finding) => finding.code === 'file-mode-mismatch' && finding.path === '.githooks/pre-commit',
+    ),
+    true,
+  );
 });

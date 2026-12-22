@@ -15,7 +15,7 @@ Locate the CLI in this order and use one resolved command form consistently for 
 
 1. Project-local binary in the target project: `pnpm exec harness-kit` (pnpm projects) or `npx --no-install harness-kit` (npm projects).
 2. Global `harness-kit` on `PATH` (check with `command -v harness-kit`).
-3. If neither exists, tell the user the CLI is missing and ask how to install it; do not silently install global packages. Until the package is published to npm, a local checkout can be installed globally with `npm install -g .` from the checkout root (runs `prepack` and links `harness-kit`). Once published, `npm install -g harness-kit` (global) or `pnpm add -D harness-kit` (project devDependency) work. Inside a harness-kit checkout you can also run `node src/cli/main.ts` (Node >=22.18) or `node dist/cli/main.js` (after `pnpm run build`) directly.
+3. If neither exists, tell the user the CLI is missing and ask how to install it; do not silently install global packages. Until the package is published to npm, a local checkout can be installed globally with `pnpm install && pnpm run build` followed by `npm install -g .` from the checkout root (npm links the checkout without running `prepack`, so `dist/` must be built first and the checkout kept in place). Once published, `npm install -g harness-kit` (global) or `pnpm add -D harness-kit` (project devDependency) work. Inside a harness-kit checkout you can also run `node src/cli/main.ts` (Node >=22.18) or `node dist/cli/main.js` (after `pnpm run build`) directly.
 
 The CLI runs on Node and the first adapter targets TypeScript/Node projects.
 
@@ -44,7 +44,7 @@ Useful flags on `plan` and `init`:
 - `--constraints ts/lint,ts/typecheck`: select a subset of constraint ids (`ts/lint`, `ts/format`, `ts/typecheck`, `ts/test`, `ts/coverage`, `ts/no-empty-catch`).
 - `--exclude ts/coverage`: exclude specific constraint ids from the selection.
 - `--report ts/lint`: run specific selected constraints in `report` mode (non-blocking: `|| true` in hooks, `continue-on-error: true` in CI). Default is `enforce`.
-- `--adopt` (on `init` and `add`): keep conflicting existing files unchanged and record them as `manual` ownership.
+- `--adopt` (on `init` and `add`): keep conflicting existing files unchanged and record them as `manual` ownership (recording the template's expected `mode` so `audit` flags non-executable adopted hooks without chmodding them).
 
 On `add`: `--constraints` is required, `--report` sets `report` mode on added constraints only, and `--adopt` / `--no-hooks` work as on `init`. On `retire`: `--constraints` is required and lists constraint ids currently in the manifest. Both `add` and `retire` are dry runs without `--apply`.
 
@@ -66,9 +66,9 @@ Useful flags on other commands: `--path` (with `resolve`, limit to specific side
 7. Run `selftest`. A check without a positive and a negative fixture that proves the real check fails must not be presented as verified. Report mode constraints must still pass their self-tests.
 8. Run `audit`.
 9. To extend or trim an initialized project:
-   - Add constraints: run `add --constraints ...` (dry run) and show `changes`, `adopted`, `warnings`, and `missingPackages` / `installCommand`. Get approval before `add --apply` and before running any package install command. If adopted hook/CI files or locally modified files caused `add-conflict`, wire manually or resolve conflicts first. After installing missing packages, run `selftest` and `audit`.
+   - Add constraints: run `add --constraints ...` (dry run) and show `changes`, `adopted`, `warnings`, and `missingPackages` / `installCommand`. Get approval before `add --apply` and before running any package install command. `add` fails preflight with `add-conflict` on locally modified, `manual`, or missing non-`managed` stage files, and with `hooks-conflict` on a non-`.githooks` `core.hooksPath` unless `--no-hooks` is passed (`--no-hooks` never changes `core.hooksPath`). Resolve these conflicts or wire manually first. After installing missing packages, run `selftest` and `audit`.
    - Retire constraints: run `retire --constraints ...` (dry run) and show `removed`, `left` (files left on disk untracked), `notices` (including `.new` sidecars or manual unwiring), and `removedPackages` (never uninstall packages without explicit approval). After approval run `retire --apply` (optionally `--selftest`), merge any `<path>.new` sidecars, and finish merges with `resolve --apply`.
-10. For later upgrades: run `upgrade` (dry run) and show `changes`, `notices`, and `suggestions`. Get approval before `upgrade --apply`. New constraints appear as `suggestions` — apply them with `add`, not `init`. For `merge` sidecars, help the owner merge each `<path>.new` into `<path>` and only after approval run `resolve --apply` to record hashes and clean up sidecars (review `plan.warnings` if a target was not modified since its sidecar was written).
+10. For later upgrades: run `upgrade` (dry run) and show `changes`, `notices`, and `suggestions`. Get approval before `upgrade --apply`. New constraints appear as `suggestions` — apply them with `add`, not `init`. For `merge` sidecars, help the owner merge each `<path>.new` into `<path>` and only after approval run `resolve --apply` to record hashes and clean up sidecars (if an unmerged target is resolved, it removes only the sidecar and keeps the old baseline hash and `templateVersion` with a `plan.warnings` entry, so a later `upgrade` still merges rather than overwriting local edits).
 
 ## Guardrails
 

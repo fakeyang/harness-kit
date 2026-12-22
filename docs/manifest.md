@@ -38,7 +38,7 @@ The target project owns `.harness/manifest.json`. It is committed with the proje
 | `seeded` | Generated once as a starting point; project-owned afterwards | Notify only |
 | `manual` | Project-authored file that the tool knows about | Audit only |
 
-The stored hash is the hash at the time the tool last wrote the file. A mismatch means the project modified the file. The tool must not silently overwrite a mismatch.
+The stored hash is the clean baseline hash used for safe update decisions. A mismatch means the project modified the file relative to that baseline. The tool must not silently overwrite a mismatch (an unmerged `resolve` therefore keeps the previous baseline hash). When a file's template or specification defines `mode` — including adopted (`--adopt`) files such as hooks — `mode` records the expected executable bits for `audit` to check; adopting a file never changes its on-disk permissions.
 
 ## Constraint metadata
 
