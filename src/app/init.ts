@@ -3,16 +3,14 @@ import { join } from 'node:path';
 import { applyChangeSet } from '../core/change-set.ts';
 import { HarnessError } from '../core/errors.ts';
 import { readTextFile } from '../core/files.ts';
-import { runCommand } from '../core/commands.ts';
 import { sha256 } from '../core/hash.ts';
 import { buildProjectPlan } from './plan.ts';
-import { manifestConstraint } from './helpers.ts';
+import { configuredHooksPath, installHooks, manifestConstraint, renderContext } from './helpers.ts';
 import { newManifest } from '../core/manifest.ts';
 import type {
   ManifestFile,
   PlannedChange,
   ProjectManifest,
-  RenderContext,
   SelectionOptions,
 } from '../core/types.ts';
 import { MANIFEST_PATH } from '../core/types.ts';
@@ -39,21 +37,7 @@ export interface InitOptions extends SelectionOptions {
   adopt?: boolean;
 }
 
-function installHooks(root: string): boolean {
-  const result = runCommand(root, ['git', 'config', 'core.hooksPath', '.githooks']);
-  return result.exitCode === 0;
-}
 
-function configuredHooksPath(root: string): string | null {
-  const result = runCommand(root, ['git', 'config', '--get', 'core.hooksPath']);
-  if (result.exitCode === 1) return null;
-  if (result.exitCode !== 0) {
-    throw new HarnessError('hooks-query-failed', 'Could not read the existing Git core.hooksPath setting.');
-  }
-
-  const configured = result.stdout.trim();
-  return configured.length === 0 ? null : configured;
-}
 
 export function initializeProject(root: string, options: InitOptions = {}): InitResult {
   if (existsSync(join(root, MANIFEST_PATH))) {
@@ -91,11 +75,7 @@ export function initializeProject(root: string, options: InitOptions = {}): Init
 
   const packageManager = facts.packageManager ?? 'npm';
   const constraints = plan.constraints.map(constraint => manifestConstraint(constraint));
-  const context: RenderContext = {
-    projectName: facts.name,
-    packageManager,
-    constraints,
-  };
+  const context = renderContext(root, facts.name, packageManager, constraints);
 
   const changes: PlannedChange[] = [];
   const files: ManifestFile[] = [];

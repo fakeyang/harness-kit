@@ -17,7 +17,8 @@ Rows are evaluated in this order (missing first, then template version, then own
 | Same or older | Present | Any | No file change and no notice |
 | Newer | Present | `seeded` or `manual` | Record a `notify-only` notice; never replace |
 | Newer | Hash matches manifest | `managed` | `update` (manifest always updates; file write skipped if bytes already match) |
-| Newer | Hash differs from manifest | `managed` | `merge`; never overwrite |
+| Newer | Hash differs from manifest, rendered content differs from current bytes | `managed` | `merge`; never overwrite |
+| Newer | Hash differs from manifest, current bytes already equal rendered template | `managed` | No file change or sidecar; update manifest `sha256` and `templateVersion` |
 
 New constraints available in the current catalog but absent from the manifest are reported under `suggestions`. They are never added by `upgrade`.
 
@@ -47,7 +48,8 @@ With `--apply --selftest`, self-tests run only after a successful apply. Self-te
 Once the owner merges each `<path>.new` sidecar into `<path>`:
 
 1. Run `harness-kit resolve` (dry run) to review the targets and template versions. Limit with `--path a,b` if desired; unknown paths or paths without a `.new` sidecar fail with `resolve-invalid`.
-2. Run `harness-kit resolve --apply` after the owner approves. Apply preflights the expected manifest hash and sidecar hashes before writing anything, deletes only the resolved `.new` sidecars, updates each resolved manifest file's `sha256` to the current target hash and `templateVersion` to the current catalog template version, and writes the manifest last through `applyChangeSet`.
+2. Run `harness-kit resolve --apply` after the owner approves. Apply preflights the expected manifest hash and sidecar hashes before writing anything, deletes only the resolved `.new` sidecars, updates each resolved manifest file's `sha256` to the current target hash, and writes the manifest last through `applyChangeSet`.
+3. `templateVersion` advances to the current catalog template version only when the target matches the sidecar bytes or was modified after the sidecar was written (`mtime` comparison). Otherwise `resolve` keeps the old `templateVersion` and records an entry in `plan.warnings` so `audit` still reports `template-update-available` instead of silently treating an unmerged template as current; re-running `upgrade` after `resolve` then updates the unmodified file cleanly.
 
 After applying, `resolve` runs `audit` and includes the report in its result; it exits non-zero if `audit` still has errors. `audit` also reports unresolved sidecars as `merge-pending` warnings while they exist.
 

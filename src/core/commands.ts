@@ -18,6 +18,7 @@ export function runCommand(root: string, command: string[], options: { timeoutMs
     cwd: root,
     encoding: 'utf8',
     timeout: options.timeoutMs ?? 120_000,
+    maxBuffer: 16 * 1024 * 1024,
     windowsHide: true,
   });
 

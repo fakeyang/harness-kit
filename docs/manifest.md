@@ -25,7 +25,7 @@ The target project owns `.harness/manifest.json`. It is committed with the proje
 - `schemaVersion`: the manifest schema version, independent of the generator version.
 - `generator`: the tool name and the version that last wrote the manifest.
 - `project`: the detected stack, package manager, and project name.
-- `preset`: the selected profile (`minimal` by default, or `custom` when a subset was selected via `--constraints` / `--exclude`).
+- `preset`: the selected profile (`minimal` when all catalog constraints are selected with their default modes, or `custom` for subsets, report-mode selections, or subsets produced by `add` / `retire`).
 - `constraints`: the selected constraints, including stage, mode, check command, and selftest spec.
 - `files`: every generated, seeded, or adopted (`--adopt`) file, including template provenance, ownership, optional mode, and hash.
 - `hooks`: the hook directory and whether it was activated in the local Git configuration.
@@ -51,7 +51,11 @@ Each constraint records enough information for audit and upgrade:
 - the selftest specification;
 - a short remediation instruction.
 
-Commands are arrays rather than shell strings. This avoids quoting differences between platforms and keeps audit comparisons exact.
+Commands are arrays rather than shell strings. This avoids quoting differences between platforms and keeps audit comparisons exact. For `npm` projects, catalog commands use `npx --no-install` so missing packages fail rather than auto-downloading.
+
+## Validation
+
+`validateManifest` enforces `schemaVersion` and validates field types plus enum values (`ownership`, `mode`, `category`, `stages`, `project.stack`, `project.packageManager`, `selftest.mode`). Constraint ids must be non-empty and unique; file paths must be unique project-relative paths without `..` segments; `checkCommand` arrays and selftest commands must be non-empty non-blank strings.
 
 ## Template versions
 

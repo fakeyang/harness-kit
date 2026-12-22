@@ -8,6 +8,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname } from 'node:path';
@@ -20,6 +21,15 @@ export function readTextFile(root: string, relativePath: string): string {
 export function writeTextFile(root: string, relativePath: string, content: string, mode?: number): void {
   const target = resolveInsideRoot(root, relativePath);
   mkdirSync(dirname(target), { recursive: true });
+
+  let effectiveMode = mode;
+  if (effectiveMode === undefined && existsSync(target)) {
+    try {
+      effectiveMode = statSync(target).mode & 0o777;
+    } catch {
+      effectiveMode = undefined;
+    }
+  }
 
   const temporary = resolveInsideRoot(
     root,
@@ -39,8 +49,8 @@ export function writeTextFile(root: string, relativePath: string, content: strin
     renameSync(temporary, target);
     renamed = true;
 
-    if (mode !== undefined) {
-      chmodSync(target, mode);
+    if (effectiveMode !== undefined) {
+      chmodSync(target, effectiveMode);
     }
   } finally {
     if (descriptor !== undefined) {

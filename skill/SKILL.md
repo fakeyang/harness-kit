@@ -19,7 +19,12 @@ Always use `--json` when you need to inspect structured results:
 harness-kit inspect --root <project> --json
 harness-kit plan --root <project> --json
 harness-kit init --root <project> --json
+harness-kit add --root <project> --constraints ts/coverage --json
+harness-kit add --root <project> --constraints ts/coverage --apply --json
+harness-kit retire --root <project> --constraints ts/coverage --json
+harness-kit retire --root <project> --constraints ts/coverage --apply --json
 harness-kit selftest --root <project> --json
+harness-kit selftest --root <project> --constraints ts/lint,ts/coverage --json
 harness-kit audit --root <project> --json
 harness-kit upgrade --root <project> --json
 harness-kit upgrade --root <project> --apply --json
@@ -33,9 +38,11 @@ Useful flags on `plan` and `init`:
 - `--constraints ts/lint,ts/typecheck`: select a subset of constraint ids (`ts/lint`, `ts/format`, `ts/typecheck`, `ts/test`, `ts/coverage`, `ts/no-empty-catch`).
 - `--exclude ts/coverage`: exclude specific constraint ids from the selection.
 - `--report ts/lint`: run specific selected constraints in `report` mode (non-blocking: `|| true` in hooks, `continue-on-error: true` in CI). Default is `enforce`.
-- `--adopt` (on `init`): keep conflicting existing files unchanged and record them as `manual` ownership.
+- `--adopt` (on `init` and `add`): keep conflicting existing files unchanged and record them as `manual` ownership.
 
-Useful flags on other commands: `--path` (with `resolve`, limit to specific sidecar paths) and `--selftest` (with `upgrade --apply`, run self-tests after applying).
+On `add`: `--constraints` is required, `--report` sets `report` mode on added constraints only, and `--adopt` / `--no-hooks` work as on `init`. On `retire`: `--constraints` is required and lists constraint ids currently in the manifest. Both `add` and `retire` are dry runs without `--apply`.
+
+Useful flags on other commands: `--path` (with `resolve`, limit to specific sidecar paths), `--constraints` (with `selftest`, run only those manifest constraints), and `--selftest` (with `upgrade --apply`, `add --apply`, or `retire --apply`, run self-tests after applying).
 
 ## Workflow
 
@@ -52,13 +59,16 @@ Useful flags on other commands: `--path` (with `resolve`, limit to specific side
 6. Run the suggested package install command if the user approves it.
 7. Run `selftest`. A check without a positive and a negative fixture that proves the real check fails must not be presented as verified. Report mode constraints must still pass their self-tests.
 8. Run `audit`.
-9. For later upgrades: run `upgrade` (dry run) and show `changes`, `notices`, and `suggestions`. Get approval before `upgrade --apply`. For `merge` sidecars, help the owner merge each `<path>.new` into `<path>` and only after approval run `resolve --apply` to record hashes and clean up sidecars.
+9. To extend or trim an initialized project:
+   - Add constraints: run `add --constraints ...` (dry run) and show `changes`, `adopted`, `warnings`, and `missingPackages` / `installCommand`. Get approval before `add --apply` and before running any package install command. If adopted hook/CI files or locally modified files caused `add-conflict`, wire manually or resolve conflicts first. After installing missing packages, run `selftest` and `audit`.
+   - Retire constraints: run `retire --constraints ...` (dry run) and show `removed`, `left` (files left on disk untracked), `notices` (including `.new` sidecars or manual unwiring), and `removedPackages` (never uninstall packages without explicit approval). After approval run `retire --apply` (optionally `--selftest`), merge any `<path>.new` sidecars, and finish merges with `resolve --apply`.
+10. For later upgrades: run `upgrade` (dry run) and show `changes`, `notices`, and `suggestions`. Get approval before `upgrade --apply`. New constraints appear as `suggestions` — apply them with `add`, not `init`. For `merge` sidecars, help the owner merge each `<path>.new` into `<path>` and only after approval run `resolve --apply` to record hashes and clean up sidecars (review `plan.warnings` if a target was not modified since its sidecar was written).
 
 ## Guardrails
 
 - Do not hand-edit `.harness/manifest.json`. It is generated metadata; use the CLI.
-- Do not run `init` over an existing manifest. Use `upgrade`.
-- Do not run `upgrade --apply` without showing the plan (including `notices` and `suggestions`) and getting approval.
+- Do not run `init` over an existing manifest. Use `add` to add constraints and `upgrade` to refresh catalog templates/commands.
+- Do not run `upgrade --apply`, `add --apply`, or `retire --apply` without showing the plan (including `notices`/`warnings`, `left`, or `missingPackages` as relevant) and getting approval.
 - Do not run `resolve --apply` until the owner has merged each `.new` sidecar into its target and approved recording the result.
 - Do not add new constraints automatically after a tool update. New constraints are suggestions until the owner selects them.
 - Do not overwrite a generated file whose content differs from the manifest. The safe action is a merge sidecar and human review.

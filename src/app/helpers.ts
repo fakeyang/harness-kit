@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { runCommand } from '../core/commands.ts';
 import { HarnessError } from '../core/errors.ts';
 import type {
   AdapterPlan,
@@ -5,6 +8,7 @@ import type {
   ManifestConstraint,
   PackageManagerName,
   ProjectFacts,
+  RenderContext,
   SelectionOptions,
   StackAdapter,
 } from '../core/types.ts';
@@ -66,4 +70,99 @@ export function manifestConstraint(constraint: ConstraintDefinition): ManifestCo
         : { negativeMustContain: constraint.selftest.negativeMustContain }),
     },
   };
+}
+
+export function installHooks(root: string): boolean {
+  const result = runCommand(root, ['git', 'config', 'core.hooksPath', '.githooks']);
+  return result.exitCode === 0;
+}
+
+export function configuredHooksPath(root: string): string | null {
+  const result = runCommand(root, ['git', 'config', '--get', 'core.hooksPath']);
+  if (result.exitCode === 1) return null;
+  if (result.exitCode !== 0) {
+    throw new HarnessError('hooks-query-failed', 'Could not read the existing Git core.hooksPath setting.');
+  }
+
+  const configured = result.stdout.trim();
+  return configured.length === 0 ? null : configured;
+}
+
+export function readPackageManagerSpec(
+  root: string,
+  packageManager: PackageManagerName,
+): string | undefined {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    if (typeof raw !== 'object' || raw === null || !('packageManager' in raw)) return undefined;
+    const spec = (raw as { packageManager?: unknown }).packageManager;
+    if (typeof spec === 'string' && spec.startsWith(`${packageManager}@`)) return spec;
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+export function renderContext(
+  root: string,
+  projectName: string,
+  packageManager: PackageManagerName,
+  constraints: ManifestConstraint[],
+): RenderContext {
+  const spec = readPackageManagerSpec(root, packageManager);
+  return {
+    projectName,
+    packageManager,
+    ...(spec === undefined ? {} : { packageManagerSpec: spec }),
+    constraints,
+  };
+}
+
+export function computePreset(
+  catalogConstraints: readonly ConstraintDefinition[],
+  manifestConstraints: readonly ManifestConstraint[],
+): string {
+  const catalogModes = new Map(catalogConstraints.map(c => [c.id, c.mode]));
+  if (
+    catalogConstraints.length > 0
+    && manifestConstraints.length === catalogConstraints.length
+    && manifestConstraints.every(c => catalogModes.get(c.id) === c.mode)
+  ) {
+    return 'minimal';
+  }
+  return 'custom';
+}
+
+export function readDeclaredPackageNames(root: string): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    if (typeof parsed !== 'object' || parsed === null) return new Set();
+    const record = parsed as Record<string, unknown>;
+    const names = new Set<string>();
+    for (const section of ['dependencies', 'devDependencies', 'peerDependencies']) {
+      const value = record[section];
+      if (typeof value === 'object' && value !== null) {
+        for (const key of Object.keys(value)) names.add(key);
+      }
+    }
+    return names;
+  } catch {
+    return new Set();
+  }
+}
+
+export function packageNameOf(spec: string): string {
+  const separator = spec.lastIndexOf('@');
+  return separator > 0 ? spec.slice(0, separator) : spec;
+}
+
+export function hasLocalHookFiles(paths: Iterable<string>): boolean {
+  for (const path of paths) {
+    if (path === '.githooks/pre-commit' || path === '.githooks/pre-push') return true;
+  }
+  return false;
+}
+
+export function fileOnDisk(root: string, path: string): boolean {
+  return existsSync(join(root, path));
 }

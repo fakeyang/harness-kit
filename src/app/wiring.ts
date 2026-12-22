@@ -1,9 +1,13 @@
+import { HarnessError } from '../core/errors.ts';
 import type { ConstraintMode, ConstraintStage } from '../core/types.ts';
 
 export function stageFile(stage: ConstraintStage): string {
-  if (stage === 'pre-commit') return '.githooks/pre-commit';
-  if (stage === 'pre-push') return '.githooks/pre-push';
-  return '.github/workflows/ci.yml';
+  switch (stage) {
+    case 'pre-commit': return '.githooks/pre-commit';
+    case 'pre-push': return '.githooks/pre-push';
+    case 'ci': return '.github/workflows/ci.yml';
+    default: throw new HarnessError('stage-invalid', `Unknown constraint stage: ${String(stage)}`);
+  }
 }
 
 function withoutTrailingComment(line: string): string {

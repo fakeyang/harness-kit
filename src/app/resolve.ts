@@ -1,5 +1,7 @@
 import { auditProject } from './audit.ts';
 import type { AuditReport } from '../core/types.ts';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
 import { applyChangeSet, type ApplyResult } from '../core/change-set.ts';
 import { HarnessError } from '../core/errors.ts';
 import { fileExists, readTextFile } from '../core/files.ts';
@@ -25,6 +27,7 @@ export interface ResolvePlan {
   root: string;
   targets: ResolveTarget[];
   changes: PlannedChange[];
+  warnings: string[];
   manifest: ProjectManifest;
   expectedManifestHash: string;
 }
@@ -70,6 +73,7 @@ export function planResolve(root: string, options: ResolveOptions = {}): Resolve
 
   const targets: ResolveTarget[] = [];
   const changes: PlannedChange[] = [];
+  const warnings: string[] = [];
   const resolvedByPath = new Map<string, { sha256: string; templateVersion: number }>();
 
   for (const file of manifest.files) {
@@ -86,9 +90,19 @@ export function planResolve(root: string, options: ResolveOptions = {}): Resolve
     }
 
     const template = adapter.template(file.templateId);
-    const templateVersion = template?.version ?? file.templateVersion;
     const sidecarHash = sha256(readTextFile(root, sidecarPath));
     const targetHash = sha256(readTextFile(root, file.path));
+    let templateVersion = file.templateVersion;
+
+    const targetMtime = statSync(join(root, file.path)).mtimeMs;
+    const sidecarMtime = statSync(join(root, sidecarPath)).mtimeMs;
+    if (targetHash === sidecarHash || targetMtime >= sidecarMtime) {
+      templateVersion = template?.version ?? file.templateVersion;
+    } else {
+      warnings.push(
+        `${file.path} appears unchanged since ${sidecarPath} was written (or differs from it with an older timestamp); keeping template version ${file.templateVersion}. Re-run upgrade if you still want the template changes.`,
+      );
+    }
 
     targets.push({ path: file.path, sidecarPath, templateVersion });
     changes.push({
@@ -116,6 +130,7 @@ export function planResolve(root: string, options: ResolveOptions = {}): Resolve
     root,
     targets,
     changes,
+    warnings,
     manifest: {
       ...manifest,
       generator: { ...manifest.generator, version: TOOL_VERSION },

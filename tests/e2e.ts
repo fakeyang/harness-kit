@@ -153,6 +153,14 @@ for (const scenario of [
 
     const hooksPath = runOk(['git', 'config', '--get', 'core.hooksPath'], root).stdout.trim();
     assert.equal(hooksPath, '.githooks');
+    if (scenario.name === 'npm') {
+      const manifest = readManifest(root);
+      for (const constraint of manifest.constraints) {
+        if (constraint.checkCommand[0] === 'npx') {
+          assert.equal(constraint.checkCommand[1], '--no-install');
+        }
+      }
+    }
     assertCleanAudit(root);
   });
 }
@@ -174,4 +182,79 @@ test('fresh pnpm subset project selftests only the selected constraints', { time
 
   assertAllSelftestsPass(root, 2);
   assertCleanAudit(root);
+});
+
+test('fresh pnpm project: init subset -> add coverage -> install missing -> selftest -> retire coverage', { timeout: 420_000 }, t => {
+  const root = makeCleanProject(t, 'add-retire', 'pnpm@12.6.0');
+  runOk(['git', 'init', '-q'], root);
+
+  runOk([
+    process.execPath, CLI_PATH, 'init', '--root', root,
+    '--constraints', 'ts/typecheck,ts/test', '--json',
+  ], root);
+
+  const initialPackages = ['typescript@^6.0.3', '@types/node', 'vitest'];
+  runOk(['pnpm', 'add', '-D', ...initialPackages], root, 300_000);
+  assertAllSelftestsPass(root, 2);
+
+  const dryAdd = cliJson<{
+    plan: { added: string[]; missingPackages: string[]; installCommand: string | null };
+    applied: null;
+  }>(['add', '--root', root, '--constraints', 'ts/coverage', '--json'], root);
+  assert.deepEqual(dryAdd.plan.added, ['ts/coverage']);
+  assert.deepEqual(dryAdd.plan.missingPackages, ['@vitest/coverage-v8']);
+  assert.equal(dryAdd.applied, null);
+  assert.equal(existsSync(join(root, '.harness', 'fixtures', 'coverage-gate', 'good.ts')), false);
+
+  const appliedAdd = cliJson<{
+    applied: { audit: AuditReport };
+    plan: { installCommand: string | null };
+  }>(['add', '--root', root, '--constraints', 'ts/coverage', '--apply', '--json'], root);
+  assert.equal(appliedAdd.applied.audit.summary.errors, 0);
+  assert.equal(existsSync(join(root, '.harness', 'fixtures', 'coverage-gate', 'good.ts')), true);
+  assert.deepEqual(readManifest(root).constraints.map(c => c.id), ['ts/typecheck', 'ts/test', 'ts/coverage']);
+
+  const installCmd = appliedAdd.plan.installCommand;
+  assert.ok(installCmd);
+  runOk(installCmd.split(' '), root, 300_000);
+  assertAllSelftestsPass(root, 3);
+  assertCleanAudit(root);
+
+  const ciAfterAdd = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.equal(ciAfterAdd.includes('--coverage'), true);
+  assert.equal(ciAfterAdd.includes('tsc --noEmit'), true);
+
+  const dryRetire = cliJson<{
+    plan: { removedPackages: string[]; removed: string[]; left: Array<{ path: string }> };
+    applied: null;
+  }>(['retire', '--root', root, '--constraints', 'ts/coverage', '--json'], root);
+  assert.equal(dryRetire.applied, null);
+  assert.deepEqual(dryRetire.plan.removedPackages, ['@vitest/coverage-v8']);
+  assert.equal(dryRetire.plan.removed.includes('vitest.config.ts'), false);
+  assert.equal(existsSync(join(root, '.harness', 'fixtures', 'coverage-gate', 'good.ts')), true);
+
+  const appliedRetire = cliJson<{
+    applied: { audit: AuditReport; removed: string[] };
+    selftest: SelftestResult[] | null;
+  }>(['retire', '--root', root, '--constraints', 'ts/coverage', '--apply', '--selftest', '--json'], root);
+  assert.equal(appliedRetire.applied.audit.summary.errors, 0, JSON.stringify(appliedRetire.applied.audit.findings));
+  assert.equal(appliedRetire.applied.audit.summary.warnings, 0, JSON.stringify(appliedRetire.applied.audit.findings));
+  assert.equal(existsSync(join(root, '.harness', 'fixtures', 'coverage-gate')), false);
+  assert.equal(existsSync(join(root, 'vitest.config.ts')), true);
+  assert.deepEqual(readManifest(root).constraints.map(c => c.id), ['ts/typecheck', 'ts/test']);
+  assert.equal(appliedRetire.selftest?.length, 2);
+  assert.equal(appliedRetire.selftest?.every(result => result.passed), true);
+
+  const ciAfterRetire = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.equal(ciAfterRetire.includes('--coverage'), false);
+  assert.equal(ciAfterRetire.includes('tsc --noEmit'), true);
+  assertCleanAudit(root);
+
+  const filteredSelftest = cliJson<SelftestResult[]>(
+    ['selftest', '--root', root, '--constraints', 'ts/typecheck', '--json'],
+    root,
+  );
+  assert.equal(filteredSelftest.length, 1);
+  assert.equal(filteredSelftest[0]?.constraintId, 'ts/typecheck');
+  assert.equal(filteredSelftest[0]?.passed, true);
 });
