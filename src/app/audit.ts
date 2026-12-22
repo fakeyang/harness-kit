@@ -207,9 +207,13 @@ function checkRequiredPackages(
     stack: manifest.project.stack,
     packageManager: manifest.project.packageManager ?? facts.packageManager,
   };
-  const plan = adapter.buildPlan(compatibleFacts, {
-    constraints: manifest.constraints.map(constraint => constraint.id),
-  });
+  const knownIds = new Set(
+    adapter.buildPlan(compatibleFacts).constraints.map(constraint => constraint.id),
+  );
+  const selectedIds = manifest.constraints
+    .map(constraint => constraint.id)
+    .filter(id => knownIds.has(id));
+  const plan = adapter.buildPlan(compatibleFacts, { constraints: selectedIds });
   const packageJsonPath = join(root, 'package.json');
 
   if (!existsSync(packageJsonPath)) {

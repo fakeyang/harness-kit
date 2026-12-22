@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { resolveInsideRoot } from './paths.ts';
 import {
   MANIFEST_PATH,
@@ -32,6 +33,21 @@ function isCommand(value: unknown): value is string[] {
 
 function isOwnership(value: unknown): value is Ownership {
   return value === 'managed' || value === 'seeded' || value === 'manual';
+}
+
+const CONSTRAINT_CATEGORIES = new Set([
+  'lint', 'format', 'typecheck', 'test', 'coverage', 'architecture',
+  'style', 'docs', 'snapshot', 'performance', 'compatibility', 'security',
+]);
+const CONSTRAINT_STAGES = new Set(['pre-commit', 'pre-push', 'ci']);
+const STACK_NAMES = new Set(['typescript-node', 'python', 'unknown']);
+const PACKAGE_MANAGERS = new Set(['pnpm', 'npm', 'yarn', 'bun']);
+
+function isRelativePath(value: string): boolean {
+  return value.length > 0
+    && value.trim() === value
+    && !isAbsolute(value)
+    && !value.split(/[\\/]/).includes('..');
 }
 
 function validateSelftest(value: unknown): SelftestSpec {
@@ -71,14 +87,17 @@ function validateConstraint(value: unknown): ManifestConstraint {
 
   if (
     typeof value.id !== 'string'
+    || value.id.trim().length === 0
     || typeof value.title !== 'string'
     || typeof value.category !== 'string'
+    || !CONSTRAINT_CATEGORIES.has(value.category)
     || !isStringArray(value.stages)
+    || !value.stages.every(stage => CONSTRAINT_STAGES.has(stage))
     || (value.mode !== 'report' && value.mode !== 'ratchet' && value.mode !== 'enforce')
     || !isCommand(value.checkCommand)
     || typeof value.remediation !== 'string'
   ) {
-    throw new HarnessError('manifest-invalid', 'Constraint entry is missing required fields.');
+    throw new HarnessError('manifest-invalid', 'Constraint entry is missing required fields or has invalid enum values.');
   }
 
   return {
@@ -100,6 +119,7 @@ function validateFile(value: unknown): ManifestFile {
 
   if (
     typeof value.path !== 'string'
+    || !isRelativePath(value.path)
     || typeof value.templateId !== 'string'
     || typeof value.templateVersion !== 'number'
     || !isOwnership(value.ownership)
@@ -139,12 +159,23 @@ export function validateManifest(value: unknown): ProjectManifest {
     || typeof value.generator.version !== 'string'
     || typeof value.project.name !== 'string'
     || typeof value.project.stack !== 'string'
-    || (value.project.packageManager !== null && typeof value.project.packageManager !== 'string')
+    || !STACK_NAMES.has(value.project.stack)
+    || (value.project.packageManager !== null
+      && (typeof value.project.packageManager !== 'string' || !PACKAGE_MANAGERS.has(value.project.packageManager)))
     || typeof value.preset !== 'string'
     || !Array.isArray(value.constraints)
     || !Array.isArray(value.files)
   ) {
     throw new HarnessError('manifest-invalid', 'Manifest has invalid top-level fields.');
+  }
+
+  const constraints = value.constraints.map(validateConstraint);
+  const files = value.files.map(validateFile);
+  if (new Set(constraints.map(c => c.id)).size !== constraints.length) {
+    throw new HarnessError('manifest-invalid', 'Manifest contains duplicate constraint ids.');
+  }
+  if (new Set(files.map(file => file.path)).size !== files.length) {
+    throw new HarnessError('manifest-invalid', 'Manifest contains duplicate file paths.');
   }
 
   return {
@@ -159,8 +190,8 @@ export function validateManifest(value: unknown): ProjectManifest {
       packageManager: value.project.packageManager as ProjectManifest['project']['packageManager'],
     },
     preset: value.preset,
-    constraints: value.constraints.map(validateConstraint),
-    files: value.files.map(validateFile),
+    constraints,
+    files,
     ...(isRecord(value.hooks) && typeof value.hooks.path === 'string'
       ? {
         hooks: {

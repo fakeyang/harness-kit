@@ -111,6 +111,7 @@ export interface ProjectFacts {
 export interface RenderContext {
   projectName: string;
   packageManager: PackageManagerName;
+  packageManagerSpec?: string;
   constraints?: ManifestConstraint[];
 }
 
@@ -158,7 +159,7 @@ export interface PlannedChange {
 
 export interface ChangeSet {
   schemaVersion: 1;
-  command: 'init' | 'upgrade' | 'resolve';
+  command: 'init' | 'upgrade' | 'resolve' | 'add' | 'retire';
   root: string;
   changes: PlannedChange[];
   manifest?: ProjectManifest;

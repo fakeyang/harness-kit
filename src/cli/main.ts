@@ -7,6 +7,8 @@ import { runSelftests } from '../app/selftest.ts';
 import { auditProject } from '../app/audit.ts';
 import { applyUpgrade, planUpgrade } from '../app/upgrade.ts';
 import { applyResolve, planResolve } from '../app/resolve.ts';
+import { applyAdd, planAdd, type AddPlan } from '../app/add.ts';
+import { applyRetire, planRetire, type RetirePlan } from '../app/retire.ts';
 import { HarnessError } from '../core/errors.ts';
 import { TOOL_NAME, TOOL_VERSION } from '../core/types.ts';
 import type { SelectionOptions } from '../core/types.ts';
@@ -29,7 +31,9 @@ interface CliOptions {
   errors: string[];
 }
 
-const COMMANDS = new Set(['inspect', 'plan', 'init', 'selftest', 'audit', 'upgrade', 'resolve']);
+const COMMANDS = new Set([
+  'inspect', 'plan', 'init', 'add', 'retire', 'selftest', 'audit', 'upgrade', 'resolve',
+]);
 const LIST_FLAG_FIELDS = {
   '--constraints': 'constraints',
   '--exclude': 'exclude',
@@ -170,18 +174,21 @@ function parseArgs(argv: string[]): CliOptions {
       }
     };
     checkAllowed(
-      options.constraints.length > 0 || options.exclude.length > 0
-      || options.report.length > 0 || options.preset !== undefined,
-      '--constraints/--exclude/--report/--preset',
-      ['plan', 'init'],
+      options.constraints.length > 0,
+      '--constraints',
+      ['plan', 'init', 'add', 'retire', 'selftest'],
     );
-    checkAllowed(options.adopt, '--adopt', ['init']);
+    checkAllowed(options.exclude.length > 0, '--exclude', ['plan', 'init']);
+    checkAllowed(options.preset !== undefined, '--preset', ['plan', 'init']);
+    checkAllowed(options.report.length > 0, '--report', ['plan', 'init', 'add']);
+    checkAllowed(options.adopt, '--adopt', ['init', 'add']);
+    checkAllowed(!options.installHooks, '--no-hooks', ['init', 'add']);
     checkAllowed(options.paths.length > 0, '--path', ['resolve']);
-    checkAllowed(options.selftest, '--selftest', ['upgrade']);
+    checkAllowed(options.selftest, '--selftest', ['upgrade', 'add', 'retire']);
     if (options.selftest && !options.apply) {
       options.errors.push('--selftest requires --apply.');
     }
-    checkAllowed(options.apply, '--apply', ['upgrade', 'resolve']);
+    checkAllowed(options.apply, '--apply', ['upgrade', 'resolve', 'add', 'retire']);
   }
 
   return options;
@@ -210,7 +217,9 @@ Commands:
   inspect    Detect project structure and available adapter
   plan       Design a constraint plan without writing files
   init       Generate the selected constraints and manifest
-  selftest   Verify that each constraint can run or fail as expected
+  add        Add catalog constraints to an initialized project; use --apply to write
+  retire     Retire selected constraints from an initialized project; use --apply to write
+  selftest   Verify that each constraint (or --constraints subset) fails as expected
   audit      Check file drift, wiring, executable modes, packages, and self-tests
   upgrade    Compare the manifest with the current catalog; use --apply to write
   resolve    Record resolved merge sidecars into the manifest; use --apply to write
@@ -218,15 +227,15 @@ Commands:
 Options:
   --root <path>          Project root (default: current directory)
   --json                 Machine-readable output
-  --apply                Apply an upgrade or resolve plan
-  --selftest             With upgrade --apply, run selftests after applying
-  --constraints <ids>    Comma-separated constraint ids to include (plan/init)
+  --apply                Apply an upgrade, add, retire, or resolve plan
+  --selftest             With upgrade/add/retire --apply, run selftests after applying
+  --constraints <ids>    Constraint ids to include (plan/init/add), retire (retire), or run (selftest)
   --exclude <ids>        Comma-separated constraint ids to exclude (plan/init)
-  --report <ids>         Comma-separated selected constraint ids to run in report mode (plan/init)
+  --report <ids>         Comma-separated selected constraint ids to run in report mode (plan/init/add)
   --preset <name>        Preset name: minimal (plan/init; subsets default to preset "custom")
-  --adopt                With init, keep conflicting files unchanged and track them as manual (init)
+  --adopt                With init/add, keep conflicting files unchanged and track as manual
   --path <paths>         Comma-separated manifest paths to limit resolve to (resolve)
-  --no-hooks             Do not set core.hooksPath during init
+  --no-hooks             Do not set core.hooksPath during init or add
   --help                 Show this help
   --version              Show the version
 `;
@@ -402,6 +411,11 @@ function resolveText(
     }
   }
 
+  if (plan.warnings.length > 0) {
+    lines.push('', 'Warnings:');
+    for (const warning of plan.warnings) lines.push(`  - ${warning}`);
+  }
+
   if (applied !== null) {
     lines.push('', `Resolved ${plan.targets.length} file(s) and updated the manifest.`);
     lines.push(
@@ -416,6 +430,100 @@ function resolveText(
       '',
       'Dry run. After merging each .new file into its target, re-run with --apply to record hashes and remove sidecars.',
     );
+  }
+
+  return `${lines.join('\n')}\n`;
+}
+
+function appendAuditAndSelftestLines(
+  lines: string[],
+  appliedAudit: { summary: { errors: number; warnings: number; info: number }; findings: Array<{ severity: string; code: string; path?: string; message: string }> },
+  selftests: ReturnType<typeof runSelftests> | null,
+  label: string,
+): void {
+  lines.push(
+    '',
+    `Audit after ${label}: ${appliedAudit.summary.errors} error(s), ${appliedAudit.summary.warnings} warning(s), ${appliedAudit.summary.info} info.`,
+  );
+  for (const finding of appliedAudit.findings.filter(f => f.severity === 'error')) {
+    const location = finding.path === undefined ? '' : ` [${finding.path}]`;
+    lines.push(`  - ${finding.code}${location}: ${finding.message}`);
+  }
+  if (selftests !== null) {
+    lines.push('', `Selftests after ${label}:`, ...selftestLines(selftests));
+  }
+}
+
+function addText(
+  plan: AddPlan,
+  applied: ReturnType<typeof applyAdd> | null,
+  selftests: ReturnType<typeof runSelftests> | null,
+): string {
+  const lines = [
+    `${applied === null ? 'Add plan' : 'Added constraints'} for ${plan.root}`,
+    `Constraints to add: ${plan.added.join(', ')}`,
+  ];
+
+  if (plan.changes.length > 0) {
+    lines.push('', 'File changes:');
+    for (const change of plan.changes) {
+      lines.push(`  - [${change.action}] ${change.path}: ${change.reason}`);
+    }
+  }
+  if (plan.skipped.length > 0) lines.push(`Skipped existing seeded files: ${plan.skipped.join(', ')}`);
+  if (plan.adopted.length > 0) lines.push(`Adopted existing files (manual): ${plan.adopted.join(', ')}`);
+  for (const warning of plan.warnings) lines.push(`Warning: ${warning}`);
+  if (plan.missingPackages.length > 0 && plan.installCommand !== null) {
+    lines.push(`Install missing required packages: ${plan.installCommand}`);
+  } else {
+    lines.push('Required packages for added constraints are already declared in package.json.');
+  }
+
+  if (applied !== null) {
+    appendAuditAndSelftestLines(lines, applied.audit, selftests, 'add');
+    for (const warning of applied.warnings.filter(w => !plan.warnings.includes(w))) {
+      lines.push(`Warning: ${warning}`);
+    }
+  } else {
+    lines.push('', 'Dry run. Re-run with --apply to write these changes.');
+  }
+
+  return `${lines.join('\n')}\n`;
+}
+
+function retireText(
+  plan: RetirePlan,
+  applied: ReturnType<typeof applyRetire> | null,
+  selftests: ReturnType<typeof runSelftests> | null,
+): string {
+  const lines = [
+    `${applied === null ? 'Retire plan' : 'Retired constraints'} for ${plan.root}`,
+    `Retiring: ${plan.retired.join(', ')}`,
+    `Remaining constraints: ${plan.constraints.join(', ') || 'none'}`,
+  ];
+
+  if (plan.changes.length > 0) {
+    lines.push('', 'File changes:');
+    for (const change of plan.changes) {
+      lines.push(`  - [${change.action}] ${change.path}: ${change.reason}`);
+    }
+  }
+  if (plan.left.length > 0) {
+    lines.push('', 'Left in place (untracked from manifest):');
+    for (const item of plan.left) lines.push(`  - ${item.path}: ${item.reason}`);
+  }
+  if (plan.notices.length > 0) {
+    lines.push('', 'Notices:');
+    for (const notice of plan.notices) lines.push(`  - ${notice.message}`);
+  }
+  if (plan.removedPackages.length > 0) {
+    lines.push('', `No longer required by remaining constraints (remove manually if unused): ${plan.removedPackages.join(', ')}`);
+  }
+
+  if (applied !== null) {
+    appendAuditAndSelftestLines(lines, applied.audit, selftests, 'retire');
+  } else {
+    lines.push('', 'Dry run. Re-run with --apply to write these changes.');
   }
 
   return `${lines.join('\n')}\n`;
@@ -467,8 +575,53 @@ function main(): void {
         else process.stdout.write(initText(result));
         break;
       }
+      case 'add': {
+        const plan = planAdd(options.root, {
+          ...selectionFromOptions(options),
+          installHooks: options.installHooks,
+          adopt: options.adopt,
+        });
+        const applied = options.apply ? applyAdd(plan, { installHooks: options.installHooks }) : null;
+        const selftests = options.selftest && applied !== null
+          ? runSelftests(options.root, plan.added)
+          : null;
+        if (options.json) {
+          printJson({ plan, applied, selftest: selftests });
+        } else {
+          process.stdout.write(addText(plan, applied, selftests));
+        }
+        if (
+          (applied !== null && applied.audit.summary.errors > 0)
+          || (selftests !== null && selftests.some(result => !result.passed))
+        ) {
+          process.exitCode = 1;
+        }
+        break;
+      }
+      case 'retire': {
+        const plan = planRetire(options.root, { constraints: options.constraints });
+        const applied = options.apply ? applyRetire(plan) : null;
+        const selftests = options.selftest && applied !== null
+          ? runSelftests(options.root)
+          : null;
+        if (options.json) {
+          printJson({ plan, applied, selftest: selftests });
+        } else {
+          process.stdout.write(retireText(plan, applied, selftests));
+        }
+        if (
+          (applied !== null && applied.audit.summary.errors > 0)
+          || (selftests !== null && selftests.some(result => !result.passed))
+        ) {
+          process.exitCode = 1;
+        }
+        break;
+      }
       case 'selftest': {
-        const results = runSelftests(options.root);
+        const results = runSelftests(
+          options.root,
+          options.constraints.length > 0 ? options.constraints : undefined,
+        );
         if (options.json) printJson(results);
         else process.stdout.write(selftestText(results));
         if (results.some(result => !result.passed)) {

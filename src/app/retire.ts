@@ -1,0 +1,400 @@
+import { applyChangeSet, type ApplyResult } from '../core/change-set.ts';
+import { HarnessError } from '../core/errors.ts';
+import { fileExists, readTextFile } from '../core/files.ts';
+import { sha256 } from '../core/hash.ts';
+import { readManifestSnapshot } from '../core/manifest.ts';
+import { detectProject } from '../core/project.ts';
+import { TOOL_VERSION } from '../core/types.ts';
+import type {
+  AuditReport,
+  ConstraintDefinition,
+  ManifestFile,
+  PlannedChange,
+  ProjectManifest,
+} from '../core/types.ts';
+import { auditProject } from './audit.ts';
+import {
+  adapterFor,
+  computePreset,
+  configuredHooksPath,
+  hasLocalHookFiles,
+  renderContext,
+} from './helpers.ts';
+import { stageFile } from './wiring.ts';
+
+export interface RetireOptions {
+  constraints: string[];
+}
+
+export type RetireNoticeKind =
+  | 'missing-file'
+  | 'left-in-place'
+  | 'merge-sidecar'
+  | 'manual-unwire'
+  | 'recreated-stage'
+  | 'cleanup-note';
+
+export interface RetireNotice {
+  kind: RetireNoticeKind;
+  message: string;
+  path?: string;
+  constraintId?: string;
+}
+
+export interface RetirePlan {
+  schemaVersion: 1;
+  root: string;
+  retired: string[];
+  constraints: string[];
+  changes: PlannedChange[];
+  removed: string[];
+  left: Array<{ path: string; reason: string }>;
+  notices: RetireNotice[];
+  removedPackages: string[];
+  manifest: ProjectManifest;
+  expectedManifestHash: string;
+}
+
+export interface RetireApplyResult extends ApplyResult {
+  audit: AuditReport;
+  manifest: ProjectManifest;
+  removed: string[];
+  left: Array<{ path: string; reason: string }>;
+}
+
+const LOCAL_HOOK_PATHS = [stageFile('pre-commit'), stageFile('pre-push')] as const;
+const STAGE_PATHS = new Set<string>([...LOCAL_HOOK_PATHS, stageFile('ci')]);
+
+export function planRetire(root: string, options: RetireOptions): RetirePlan {
+  const { manifest, sha256: expectedManifestHash } = readManifestSnapshot(root);
+  const requestedIds = [...new Set(options.constraints)];
+  if (requestedIds.length === 0) {
+    throw new HarnessError(
+      'constraint-selection-required',
+      'Pass --constraints with at least one constraint id to retire.',
+    );
+  }
+
+  const selectedIds = new Set(manifest.constraints.map(constraint => constraint.id));
+  const unknown = requestedIds.filter(id => !selectedIds.has(id));
+  if (unknown.length > 0) {
+    throw new HarnessError(
+      'constraint-not-selected',
+      `Constraint(s) not in the manifest: ${unknown.join(', ')}. Selected: ${[...selectedIds].join(', ') || 'none'}.`,
+    );
+  }
+
+  const facts = detectProject(root);
+  const packageManager = manifest.project.packageManager ?? facts.packageManager ?? 'npm';
+  const compatibleFacts = {
+    ...facts,
+    stack: manifest.project.stack,
+    packageManager,
+  };
+  const adapter = adapterFor(compatibleFacts);
+  const catalogAll = adapter.buildPlan(compatibleFacts).constraints;
+  const catalogById = new Map(catalogAll.map(constraint => [constraint.id, constraint]));
+
+  const retiredSet = new Set(requestedIds);
+  const retiredOrdered = manifest.constraints.filter(constraint => retiredSet.has(constraint.id));
+  const remaining = manifest.constraints.filter(constraint => !retiredSet.has(constraint.id));
+
+  const retiredCatalogDefs: ConstraintDefinition[] = [];
+  const notices: RetireNotice[] = [];
+  for (const constraint of retiredOrdered) {
+    const def = catalogById.get(constraint.id);
+    if (def === undefined) {
+      notices.push({
+        kind: 'cleanup-note',
+        constraintId: constraint.id,
+        message: `Retired constraint ${constraint.id} is not in the current catalog; only unused stage files are cleaned up automatically.`,
+      });
+    } else {
+      retiredCatalogDefs.push(def);
+    }
+  }
+
+  const remainingCatalogDefs = remaining
+    .map(constraint => catalogById.get(constraint.id))
+    .filter((def): def is ConstraintDefinition => def !== undefined);
+  const hasUnknownRemaining = remaining.length !== remainingCatalogDefs.length;
+
+  const neededNonStagePaths = new Set<string>();
+  for (const def of remainingCatalogDefs) {
+    for (const path of def.files) neededNonStagePaths.add(path);
+  }
+  if (hasUnknownRemaining) {
+    for (const file of manifest.files) {
+      if (!STAGE_PATHS.has(file.path)) neededNonStagePaths.add(file.path);
+    }
+    notices.push({
+      kind: 'cleanup-note',
+      message: 'At least one remaining constraint is not in the catalog; non-stage files were conservatively kept.',
+    });
+  }
+
+  const neededStagePaths = new Set<string>();
+  for (const stage of ['pre-commit', 'pre-push', 'ci'] as const) {
+    if (remaining.some(constraint => constraint.stages.includes(stage))) {
+      neededStagePaths.add(stageFile(stage));
+    }
+  }
+
+  const retiredFilesUnion = new Set<string>(retiredCatalogDefs.flatMap(def => def.files));
+  const context = renderContext(root, manifest.project.name, packageManager, remaining);
+
+  const changes = new Map<string, PlannedChange>();
+  const nextFiles: ManifestFile[] = [];
+  const removed: string[] = [];
+  const left: Array<{ path: string; reason: string }> = [];
+
+  for (const file of manifest.files) {
+    const isStagePath = STAGE_PATHS.has(file.path);
+    const stillNeeded = isStagePath
+      ? neededStagePaths.has(file.path)
+      : neededNonStagePaths.has(file.path);
+
+    if (stillNeeded) {
+      if (!isStagePath) {
+        nextFiles.push({ ...file });
+        continue;
+      }
+
+      const stage = file.path === '.githooks/pre-commit'
+        ? 'pre-commit'
+        : file.path === '.githooks/pre-push'
+          ? 'pre-push'
+          : 'ci';
+      if (!retiredOrdered.some(constraint => constraint.stages.includes(stage))) {
+        nextFiles.push({ ...file });
+        continue;
+      }
+
+      const template = adapter.template(file.templateId);
+      if (template === undefined) {
+        nextFiles.push({ ...file });
+        notices.push({
+          kind: 'manual-unwire',
+          path: file.path,
+          message: `Template ${file.templateId} is missing; update ${file.path} manually to remove retired constraint commands.`,
+        });
+        continue;
+      }
+
+      const content = template.render(context);
+      const nextHash = sha256(content);
+
+      if (!fileExists(root, file.path)) {
+        if (file.ownership === 'managed') {
+          changes.set(file.path, {
+            path: file.path,
+            action: 'create',
+            ownership: file.ownership,
+            content,
+            sha256: nextHash,
+            ...(file.mode === undefined ? {} : { mode: file.mode }),
+            reason: `Recreate ${file.path} with remaining constraints`,
+          });
+          nextFiles.push({
+            ...file,
+            sha256: nextHash,
+            templateVersion: template.version,
+            ...(file.mode === undefined ? {} : { mode: file.mode }),
+          });
+          notices.push({
+            kind: 'recreated-stage',
+            path: file.path,
+            message: `Recreated missing ${file.path} from remaining constraints.`,
+          });
+        } else {
+          nextFiles.push({ ...file });
+          notices.push({
+            kind: 'missing-file',
+            path: file.path,
+            message: `${file.path} is missing on disk and is ${file.ownership}-owned; left untracked or unchanged on disk.`,
+          });
+        }
+        continue;
+      }
+
+      const currentHash = sha256(readTextFile(root, file.path));
+      if (currentHash === nextHash) {
+        nextFiles.push({ ...file });
+        continue;
+      }
+
+      if (file.ownership === 'managed' && currentHash === file.sha256) {
+        changes.set(file.path, {
+          path: file.path,
+          action: 'update',
+          ownership: file.ownership,
+          expectedHash: currentHash,
+          content,
+          sha256: nextHash,
+          ...(file.mode === undefined ? {} : { mode: file.mode }),
+          reason: `Re-render ${file.path} without retired constraints`,
+        });
+        nextFiles.push({
+          ...file,
+          sha256: nextHash,
+          templateVersion: template.version,
+        });
+      } else if (file.ownership === 'managed') {
+        const existingSidecarPath = `${file.path}.new`;
+        if (fileExists(root, existingSidecarPath) && sha256(readTextFile(root, existingSidecarPath)) === nextHash) {
+          nextFiles.push({ ...file });
+          notices.push({
+            kind: 'merge-sidecar',
+            path: file.path,
+            message: `Existing sidecar ${existingSidecarPath} already matches the proposed content without retired constraints. Merge it into ${file.path}, then run resolve --apply.`,
+          });
+          continue;
+        }
+        changes.set(file.path, {
+          path: file.path,
+          action: 'merge',
+          ownership: file.ownership,
+          expectedHash: currentHash,
+          content,
+          sha256: nextHash,
+          ...(file.mode === undefined ? {} : { mode: file.mode }),
+          reason: `${file.path} was modified locally; merge the version without retired constraints`,
+          requiresConfirmation: true,
+        });
+        nextFiles.push({ ...file });
+        notices.push({
+          kind: 'merge-sidecar',
+          path: file.path,
+          message: `${file.path} has local modifications; a sidecar without retired constraints will be written to ${file.path}.new. Merge it into ${file.path}, then run resolve --apply.`,
+        });
+      } else {
+        nextFiles.push({ ...file });
+        notices.push({
+          kind: 'manual-unwire',
+          path: file.path,
+          message: `${file.path} is ${file.ownership}-owned and left unchanged; manually remove any retired constraint commands you no longer want.`,
+        });
+      }
+      continue;
+    }
+
+    const attributable = isStagePath || retiredFilesUnion.has(file.path);
+    if (!attributable) {
+      nextFiles.push({ ...file });
+      continue;
+    }
+
+    if (!fileExists(root, file.path)) {
+      notices.push({
+        kind: 'missing-file',
+        path: file.path,
+        message: `${file.path} is already absent on disk; removed it from manifest tracking.`,
+      });
+      continue;
+    }
+
+    const currentHash = sha256(readTextFile(root, file.path));
+    if (file.ownership === 'managed' && currentHash === file.sha256) {
+      changes.set(file.path, {
+        path: file.path,
+        action: 'delete',
+        ownership: file.ownership,
+        expectedHash: currentHash,
+        reason: 'Delete unmodified managed file belonging to retired constraint(s)',
+      });
+      removed.push(file.path);
+
+      const sidecarPath = `${file.path}.new`;
+      if (fileExists(root, sidecarPath) && !changes.has(sidecarPath)) {
+        changes.set(sidecarPath, {
+          path: sidecarPath,
+          action: 'delete',
+          ownership: file.ownership,
+          expectedHash: sha256(readTextFile(root, sidecarPath)),
+          reason: `Remove merge sidecar of deleted file ${file.path}`,
+        });
+      }
+      continue;
+    }
+
+    const reason = file.ownership === 'seeded'
+      ? 'seeded file is project-owned'
+      : file.ownership === 'manual'
+        ? 'manual file is left unchanged'
+        : 'file was modified locally and is left in place';
+    left.push({ path: file.path, reason });
+    notices.push({
+      kind: 'left-in-place',
+      path: file.path,
+      message: `${file.path} was left on disk (${reason}) and removed from manifest tracking. Delete it manually if it is no longer needed${fileExists(root, `${file.path}.new`) ? `; note ${file.path}.new also remains` : ''}.`,
+    });
+  }
+
+  const nextFilesHaveLocalHooks = hasLocalHookFiles(nextFiles.map(file => file.path));
+  let nextHooks = manifest.hooks === undefined ? undefined : { ...manifest.hooks };
+  if (!nextFilesHaveLocalHooks) {
+    nextHooks = undefined;
+    if (facts.hasGit) {
+      const configured = configuredHooksPath(root);
+      if (configured !== null && configured === '.githooks') {
+        notices.push({
+          kind: 'cleanup-note',
+          message: 'No generated Git hook files remain. If Git still points at .githooks (or leftover local hook files remain), review core.hooksPath and run `git config --unset core.hooksPath` if desired.',
+        });
+      }
+    }
+  }
+
+  const nextManifest: ProjectManifest = {
+    ...manifest,
+    generator: { ...manifest.generator, version: TOOL_VERSION },
+    preset: computePreset(catalogAll, remaining),
+    constraints: remaining,
+    files: nextFiles,
+    ...(nextHooks === undefined ? {} : { hooks: nextHooks }),
+  };
+  if (nextHooks === undefined) {
+    delete nextManifest.hooks;
+  }
+
+  let removedPackages: string[] = [];
+  if (!hasUnknownRemaining) {
+    const retiredPackages = new Set(retiredCatalogDefs.flatMap(def => def.packages));
+    const remainingPackages = new Set(remainingCatalogDefs.flatMap(def => def.packages));
+    removedPackages = adapter.buildPlan(compatibleFacts).requiredPackages
+      .filter(spec => retiredPackages.has(spec) && !remainingPackages.has(spec));
+  }
+
+  return {
+    schemaVersion: 1,
+    root,
+    retired: retiredOrdered.map(constraint => constraint.id),
+    constraints: remaining.map(constraint => constraint.id),
+    changes: [...changes.values()],
+    removed,
+    left,
+    notices,
+    removedPackages,
+    manifest: nextManifest,
+    expectedManifestHash,
+  };
+}
+
+export function applyRetire(plan: RetirePlan): RetireApplyResult {
+  const result = applyChangeSet({
+    schemaVersion: 1,
+    command: 'retire',
+    root: plan.root,
+    changes: plan.changes,
+    manifest: plan.manifest,
+    expectedManifestHash: plan.expectedManifestHash,
+  });
+
+  return {
+    ...result,
+    audit: auditProject(plan.root),
+    manifest: plan.manifest,
+    removed: plan.removed,
+    left: plan.left,
+  };
+}

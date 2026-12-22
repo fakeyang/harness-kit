@@ -23,7 +23,7 @@ skill / (later) DSH plugin
             |
             v
    application use cases
-   inspect, plan, init, selftest, audit, upgrade
+   inspect, plan, init, add, retire, selftest, audit, upgrade, resolve
             |
             v
        core domain
@@ -73,7 +73,7 @@ Each file change records:
 
 Before writing anything, apply checks every path and every hash. It refuses to overwrite a modified managed file. It writes `merge` proposals as `<path>.new` instead of replacing the original. The manifest is written last, after all file operations succeed.
 
-`init`, `upgrade`, `resolve`, and future `retire` share this path, so upgrade and merge-resolution safety do not depend on a second implementation.
+`init`, `add`, `retire`, `upgrade`, and `resolve` share this path, so file-mutation safety does not depend on a second implementation. Manifest writes on non-`init` change sets verify `expectedManifestHash` before any file operation. Atomic file writes preserve an existing file's permission bits when `mode` is omitted, and `delete` prunes empty parent directories inside the project root without touching non-empty directories.
 
 ## Generated artifacts
 

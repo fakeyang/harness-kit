@@ -1,5 +1,5 @@
-import { existsSync, unlinkSync } from 'node:fs';
-import { isAbsolute, relative, sep } from 'node:path';
+import { existsSync, lstatSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { HarnessError } from './errors.ts';
 import { readTextFile, writeTextFile } from './files.ts';
 import { sha256 } from './hash.ts';
@@ -71,17 +71,20 @@ function validateManifestWrite(changeSet: ChangeSet): void {
   }
 
   if (changeSet.expectedManifestHash === undefined) {
-    throw new HarnessError('change-invalid', 'An upgrade must record the expected manifest hash.');
+    throw new HarnessError(
+      'change-invalid',
+      `A ${changeSet.command} change set must record the expected manifest hash.`,
+    );
   }
   if (!exists) {
-    throw new HarnessError('manifest-missing', `Cannot upgrade without ${MANIFEST_PATH}.`);
+    throw new HarnessError('manifest-missing', `Cannot ${changeSet.command} without ${MANIFEST_PATH}.`);
   }
 
   const currentHash = sha256(readTextFile(changeSet.root, MANIFEST_PATH));
   if (currentHash !== changeSet.expectedManifestHash) {
     throw new HarnessError(
       'manifest-modified',
-      'The manifest changed after the upgrade was planned. Re-run upgrade before applying it.',
+      `The manifest changed after ${changeSet.command} was planned. Re-run ${changeSet.command} before applying it.`,
     );
   }
 }
@@ -115,6 +118,24 @@ function validateOutputPaths(changeSet: ChangeSet): void {
   }
 }
 
+function pruneEmptyParents(root: string, deletedPaths: string[]): void {
+  const rootAbs = resolve(root);
+  for (const deleted of deletedPaths) {
+    let current = dirname(resolveInsideRoot(root, deleted));
+    while (current !== rootAbs) {
+      const rel = relative(rootAbs, current);
+      if (rel === '' || rel.startsWith(`..${sep}`) || rel === '..' || isAbsolute(rel)) break;
+      if (!existsSync(current)) {
+        current = dirname(current);
+        continue;
+      }
+      if (!lstatSync(current).isDirectory() || readdirSync(current).length > 0) break;
+      rmdirSync(current);
+      current = dirname(current);
+    }
+  }
+}
+
 export function applyChangeSet(
   changeSet: ChangeSet,
   options: { beforeManifestWrite?: () => void } = {},
@@ -131,6 +152,7 @@ export function applyChangeSet(
   validateManifestWrite(changeSet);
 
   const result: ApplyResult = { applied: [], sidecars: [] };
+  const deletedPaths: string[] = [];
 
   for (const change of changeSet.changes) {
     if (change.action === 'skip') {
@@ -139,6 +161,7 @@ export function applyChangeSet(
 
     if (change.action === 'delete') {
       unlinkSync(resolveInsideRoot(changeSet.root, change.path));
+      deletedPaths.push(change.path);
       result.applied.push(change.path);
       continue;
     }
@@ -153,6 +176,8 @@ export function applyChangeSet(
     writeTextFile(changeSet.root, change.path, change.content ?? '', change.mode);
     result.applied.push(change.path);
   }
+
+  pruneEmptyParents(changeSet.root, deletedPaths);
 
   if (changeSet.manifest !== undefined) {
     options.beforeManifestWrite?.();

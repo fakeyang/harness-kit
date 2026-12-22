@@ -11,7 +11,7 @@ function packageCommand(packageManager: PackageManagerName, binary: string, ...a
     case 'pnpm':
       return ['pnpm', 'exec', binary, ...args];
     case 'npm':
-      return ['npx', binary, ...args];
+      return ['npx', '--no-install', binary, ...args];
     case 'yarn':
       return ['yarn', binary, ...args];
     case 'bun':
@@ -26,8 +26,6 @@ export function executableCommand(
 ): string[] {
   return packageCommand(packageManager, binary, ...args);
 }
-
-
 
 const OXLINT = `{
   "$schema": "./node_modules/oxlint/configuration_schema.json",
@@ -67,6 +65,7 @@ const PRETTIER_IGNORE = `node_modules
 dist
 coverage
 pnpm-lock.yaml
+package-lock.json
 .harness
 .githooks
 `;
@@ -293,6 +292,7 @@ function vitestFixtureConfig(include: string, coverageInclude?: string): string 
     : `      coverage: {
         include: ['${coverageInclude}'],
         exclude: [],
+        reportsDirectory: fileURLToPath(new URL('../../../coverage/harness-selftest', import.meta.url)),
       },
 `;
 
@@ -303,6 +303,7 @@ import baseConfig from '../../../vitest.config.ts';
 export default mergeConfig(
   baseConfig,
   defineConfig({
+    cacheDir: fileURLToPath(new URL('../../../node_modules/.cache/harness-vitest', import.meta.url)),
     test: {
       root: fileURLToPath(new URL('.', import.meta.url)),
       include: ['${include}'],
@@ -371,6 +372,15 @@ function ciSteps(context: RenderContext): string[] {
     });
 }
 
+function pnpmVersion(context: RenderContext): string {
+  const spec = context.packageManagerSpec;
+  if (spec !== undefined && spec.startsWith('pnpm@')) {
+    const version = spec.slice('pnpm@'.length).split('+')[0]?.trim() ?? '';
+    if (/^\d+\.\d+\.\d+$/.test(version)) return version;
+  }
+  return '10';
+}
+
 function ci(context: RenderContext): string {
   const steps = ciSteps(context);
   const stepsBlock = steps.length > 0 ? `${steps.join('\n')}\n` : '';
@@ -388,6 +398,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
+        with:
+          version: ${pnpmVersion(context)}
+          run_install: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -436,7 +449,7 @@ export const typescriptTemplates: readonly TemplateDefinition[] = [
   },
   {
     id: 'ts/prettier-ignore',
-    version: 1,
+    version: 2,
     description: 'Prettier ignore list',
     render: () => PRETTIER_IGNORE,
   },
@@ -538,13 +551,13 @@ export const typescriptTemplates: readonly TemplateDefinition[] = [
   },
   {
     id: 'ts/test-fixture-config-good',
-    version: 1,
+    version: 3,
     description: 'Vitest config for the positive test fixture',
     render: () => vitestFixtureConfig('good.test.ts'),
   },
   {
     id: 'ts/test-fixture-config-bad',
-    version: 1,
+    version: 3,
     description: 'Vitest config for the negative test fixture',
     render: () => vitestFixtureConfig('bad.test.ts'),
   },
@@ -574,31 +587,31 @@ export const typescriptTemplates: readonly TemplateDefinition[] = [
   },
   {
     id: 'ts/coverage-fixture-config-good',
-    version: 1,
+    version: 4,
     description: 'Vitest coverage config for the positive coverage fixture',
     render: () => vitestFixtureConfig('good.test.ts', 'good.ts'),
   },
   {
     id: 'ts/coverage-fixture-config-bad',
-    version: 1,
+    version: 4,
     description: 'Vitest coverage config for the negative coverage fixture',
     render: () => vitestFixtureConfig('bad.test.ts', 'bad.ts'),
   },
   {
     id: 'ts/pre-commit',
-    version: 2,
+    version: 3,
     description: 'Git pre-commit hook',
     render: context => preCommit(context),
   },
   {
     id: 'ts/pre-push',
-    version: 2,
+    version: 3,
     description: 'Git pre-push hook',
     render: context => prePush(context),
   },
   {
     id: 'ts/ci',
-    version: 2,
+    version: 3,
     description: 'GitHub Actions harness checks',
     render: context => ci(context),
   },

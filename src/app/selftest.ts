@@ -86,10 +86,28 @@ function runFixtureCheck(root: string, spec: SelftestSpec, fallbackCommand: stri
   ];
 }
 
-export function runSelftests(root: string): SelftestResult[] {
+export function runSelftests(root: string, constraintIds?: string[]): SelftestResult[] {
   const manifest = readManifest(root);
+  let selected = manifest.constraints;
 
-  return manifest.constraints.map(constraint => {
+  if (constraintIds !== undefined) {
+    const requested = new Set(constraintIds);
+    if (requested.size === 0) {
+      throw new HarnessError('constraint-selection-empty', 'Selftest constraint filter must not be empty.');
+    }
+    const available = new Set(manifest.constraints.map(constraint => constraint.id));
+    for (const id of requested) {
+      if (!available.has(id)) {
+        throw new HarnessError(
+          'unknown-constraint',
+          `Constraint "${id}" is not in the manifest. Available: ${[...available].join(', ') || 'none'}.`,
+        );
+      }
+    }
+    selected = manifest.constraints.filter(constraint => requested.has(constraint.id));
+  }
+
+  return selected.map(constraint => {
     const checks = constraint.selftest.mode === 'fixture'
       ? runFixtureCheck(root, constraint.selftest, constraint.checkCommand)
       : [execute(root, constraint.checkCommand, 'smoke run must pass').check];

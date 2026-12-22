@@ -234,9 +234,9 @@
     {
       "path": ".prettierignore",
       "templateId": "ts/prettier-ignore",
-      "templateVersion": 1,
+      "templateVersion": 2,
       "ownership": "managed",
-      "sha256": "a8915bb2e29025a12892ba033777706ccee573224a22278c454ba2b68abeb226"
+      "sha256": "089d85448ab5a90f96aad2e5ae34f895e52208d2e3515cc4177e3d1d80881f11"
     },
     {
       "path": "tsconfig.json",
@@ -354,16 +354,16 @@
     {
       "path": ".harness/fixtures/test/vitest.good.config.ts",
       "templateId": "ts/test-fixture-config-good",
-      "templateVersion": 1,
+      "templateVersion": 3,
       "ownership": "managed",
-      "sha256": "cc28a653a24d57ebb466283498487d32364f227269ffd4f8876e7e334e6023d2"
+      "sha256": "3e912093d38d83c01e77080e0dc4acbcbb22728ce0893d8b4c1d2285fa94ac79"
     },
     {
       "path": ".harness/fixtures/test/vitest.bad.config.ts",
       "templateId": "ts/test-fixture-config-bad",
-      "templateVersion": 1,
+      "templateVersion": 3,
       "ownership": "managed",
-      "sha256": "ee1695e86eb2e987f2907e071d5371fd11355f5ab6e6455b41860f36ff6fdff1"
+      "sha256": "e7de20b28799962736b55e1a72f980de7aae54bea025727f93a20aeeed776794"
     },
     {
       "path": ".harness/fixtures/coverage-gate/good.ts",
@@ -396,21 +396,21 @@
     {
       "path": ".harness/fixtures/coverage-gate/vitest.good.config.ts",
       "templateId": "ts/coverage-fixture-config-good",
-      "templateVersion": 1,
+      "templateVersion": 4,
       "ownership": "managed",
-      "sha256": "2a33d19c205579cb435f92ca5193ee2467257848148cba589a55888b76c4a9d5"
+      "sha256": "e4c3cfe314e6308ab8c37e347e70f54205c201a241dc93bf2bdac818a6358e8c"
     },
     {
       "path": ".harness/fixtures/coverage-gate/vitest.bad.config.ts",
       "templateId": "ts/coverage-fixture-config-bad",
-      "templateVersion": 1,
+      "templateVersion": 4,
       "ownership": "managed",
-      "sha256": "c8f156cc0fc53650ae96899df92631acd86c2575f110d721b165d4fe56bf899a"
+      "sha256": "55272a05abbfbadf50d17f21c9e8588eed74cab304ef796986153c2c1b072de7"
     },
     {
       "path": ".githooks/pre-commit",
       "templateId": "ts/pre-commit",
-      "templateVersion": 2,
+      "templateVersion": 3,
       "ownership": "managed",
       "sha256": "567f3519ba142e6e5200d091d4721d25de134b19de302a9e39d7f18543052568",
       "mode": 493
@@ -418,7 +418,7 @@
     {
       "path": ".githooks/pre-push",
       "templateId": "ts/pre-push",
-      "templateVersion": 2,
+      "templateVersion": 3,
       "ownership": "managed",
       "sha256": "8e4682acbbeb83d0ac4a320a6f4f4a1c55578a4bb742bf42e9f01f59cad65b99",
       "mode": 493
@@ -426,9 +426,9 @@
     {
       "path": ".github/workflows/ci.yml",
       "templateId": "ts/ci",
-      "templateVersion": 2,
+      "templateVersion": 3,
       "ownership": "managed",
-      "sha256": "dda10ee614295e28ead8a9a989bdfd638f690ce472225594c17b2d9968d18fb2"
+      "sha256": "9d33107c284a877d12ad0e516dc4a9bf71ba6a22fe217877e7e38419d689282d"
     }
   ],
   "hooks": {

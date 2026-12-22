@@ -10,12 +10,11 @@ import type {
   ManifestFile,
   PlannedChange,
   ProjectManifest,
-  RenderContext,
   UpgradeNotice,
   UpgradePlan,
   UpgradeSuggestion,
 } from '../core/types.ts';
-import { adapterFor, manifestConstraint } from './helpers.ts';
+import { adapterFor, manifestConstraint, renderContext } from './helpers.ts';
 import { hasActiveWiring, stageFile } from './wiring.ts';
 
 interface FileDisposition {
@@ -127,11 +126,7 @@ export function planUpgrade(root: string): UpgradePlan {
     };
   });
 
-  const context: RenderContext = {
-    projectName: manifest.project.name,
-    packageManager,
-    constraints: updatedConstraints,
-  };
+  const context = renderContext(root, manifest.project.name, packageManager, updatedConstraints);
   const changes: PlannedChange[] = [];
   const updatedFiles: ManifestFile[] = manifest.files.map(file => ({ ...file }));
 
@@ -165,6 +160,19 @@ export function planUpgrade(root: string): UpgradePlan {
           ...(file.mode === undefined ? {} : { mode: file.mode }),
           reason: `Update ${file.path} from template version ${file.templateVersion} to ${template.version}`,
         });
+      }
+      continue;
+    }
+
+    if (nextHash === disposition.currentHash) {
+      const index = updatedFiles.findIndex(candidate => candidate.path === file.path);
+      const existing = index >= 0 ? updatedFiles[index] : undefined;
+      if (index >= 0 && existing !== undefined) {
+        updatedFiles[index] = {
+          ...existing,
+          templateVersion: template.version,
+          sha256: nextHash,
+        };
       }
       continue;
     }
