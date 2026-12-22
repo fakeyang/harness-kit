@@ -5,7 +5,9 @@ import { HarnessError } from '../core/errors.ts';
 import { readTextFile } from '../core/files.ts';
 import { sha256 } from '../core/hash.ts';
 import { buildProjectPlan } from './plan.ts';
-import { configuredHooksPath, installHooks, manifestConstraint, renderContext } from './helpers.ts';
+import { manifestConstraint } from './adapters.ts';
+import { configuredHooksPath, installHooks } from './hooks.ts';
+import { renderContext } from './packages.ts';
 import { newManifest } from '../core/manifest.ts';
 import type {
   ManifestFile,

@@ -31,9 +31,9 @@ core (src/core)      stack adapters (src/adapters)
   (adapters depend on core types/helpers; core never imports adapters or app)
 ```
 
-The CLI is a thin argument parser plus human/JSON output formatting. It does not contain template logic, manifest rules, or file-writing policy.
+The CLI entry point `src/cli/main.ts` is a thin command dispatcher; argument parsing/validation lives in `src/cli/args.ts` and human/JSON output formatting in `src/cli/format.ts`. It does not contain template logic, manifest rules, or file-writing policy.
 
-The application layer coordinates use cases and selects the stack adapter (`adapterFor` in `src/app/helpers.ts`). It never writes project files directly; it produces a `ChangeSet` and delegates application of that change set to the core.
+The application layer coordinates use cases and selects the stack adapter (`adapterFor` in `src/app/adapters.ts`). It never writes project files directly; it produces a `ChangeSet` and delegates application of that change set to the core.
 
 The core layer (`src/core/`) owns stack-agnostic domain rules and IO primitives:
 

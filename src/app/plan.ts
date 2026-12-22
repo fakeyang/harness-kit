@@ -11,7 +11,8 @@ import type {
   SelectionOptions,
   StackAdapter,
 } from '../core/types.ts';
-import { adapterFor, installCommand, packageManagerFor, planFor } from './helpers.ts';
+import { adapterFor, planFor } from './adapters.ts';
+import { installCommand, packageManagerFor } from './packages.ts';
 
 export interface PlannedFileDescription {
   path: string;

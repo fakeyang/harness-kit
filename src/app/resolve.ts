@@ -10,7 +10,7 @@ import { readManifestSnapshot } from '../core/manifest.ts';
 import { detectProject } from '../core/project.ts';
 import { TOOL_VERSION } from '../core/types.ts';
 import type { ManifestFile, PlannedChange, ProjectManifest } from '../core/types.ts';
-import { adapterFor } from './helpers.ts';
+import { adapterFor } from './adapters.ts';
 
 export interface ResolveTarget {
   path: string;

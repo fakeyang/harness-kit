@@ -6,7 +6,7 @@ import { sha256 } from '../core/hash.ts';
 import { readManifest } from '../core/manifest.ts';
 import { detectProject } from '../core/project.ts';
 import type { AuditFinding, AuditReport, AuditSeverity, ProjectManifest } from '../core/types.ts';
-import { adapterFor } from './helpers.ts';
+import { adapterFor } from './adapters.ts';
 import { stageFile } from '../core/stages.ts';
 import { hasActiveWiring } from './wiring.ts';
 

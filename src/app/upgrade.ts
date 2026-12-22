@@ -14,7 +14,8 @@ import type {
   UpgradePlan,
   UpgradeSuggestion,
 } from '../core/types.ts';
-import { adapterFor, manifestConstraint, renderContext } from './helpers.ts';
+import { adapterFor, manifestConstraint } from './adapters.ts';
+import { renderContext } from './packages.ts';
 import { stageFile } from '../core/stages.ts';
 import { hasActiveWiring } from './wiring.ts';
 

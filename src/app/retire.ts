@@ -13,13 +13,9 @@ import type {
   ProjectManifest,
 } from '../core/types.ts';
 import { auditProject } from './audit.ts';
-import {
-  adapterFor,
-  computePreset,
-  configuredHooksPath,
-  hasLocalHookFiles,
-  renderContext,
-} from './helpers.ts';
+import { adapterFor, computePreset } from './adapters.ts';
+import { configuredHooksPath, hasLocalHookFiles } from './hooks.ts';
+import { renderContext } from './packages.ts';
 import { stageFile } from '../core/stages.ts';
 
 export interface RetireOptions {
