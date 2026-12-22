@@ -1,0 +1,280 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { auditProject } from '../src/app/audit.ts';
+import { applyResolve, planResolve } from '../src/app/resolve.ts';
+import { applyAdd, planAdd } from '../src/app/add.ts';
+import { applyRetire, planRetire } from '../src/app/retire.ts';
+import { initializeProject } from '../src/app/init.ts';
+import { readManifest } from '../src/core/manifest.ts';
+import test from 'node:test';
+import { hasErrorCode, makeTypeScriptProject } from './helpers.ts';
+
+test('add dry-runs, applies constraint subsets with report mode, and preserves existing wiring', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { constraints: ['ts/typecheck'] });
+  const beforeManifestRaw = readFileSync(join(root, '.harness', 'manifest.json'), 'utf8');
+
+  const plan = planAdd(root, { constraints: ['ts/format', 'ts/lint'], report: ['ts/format'] });
+  assert.deepEqual(plan.added, ['ts/lint', 'ts/format']);
+  assert.equal(existsSync(join(root, '.oxlintrc.json')), false);
+  assert.equal(readFileSync(join(root, '.harness', 'manifest.json'), 'utf8'), beforeManifestRaw);
+  assert.deepEqual(plan.missingPackages, []);
+
+  const applied = applyAdd(plan);
+  assert.equal(applied.audit.summary.errors, 0, JSON.stringify(applied.audit.findings));
+  assert.equal(applied.audit.summary.warnings, 0);
+
+  const manifest = readManifest(root);
+  assert.deepEqual(
+    manifest.constraints.map((c) => `${c.id}:${c.mode}`),
+    ['ts/typecheck:enforce', 'ts/lint:enforce', 'ts/format:report'],
+  );
+  assert.equal(manifest.preset, 'custom');
+
+  const preCommit = readFileSync(join(root, '.githooks', 'pre-commit'), 'utf8');
+  assert.equal(preCommit.includes('pnpm exec oxlint .'), true);
+  assert.equal(preCommit.includes('pnpm exec prettier --check . || true'), true);
+  assert.equal(preCommit.includes('tsc'), false);
+  const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.equal(ci.includes('tsc --noEmit'), true);
+  assert.equal(ci.includes('oxlint .'), true);
+  assert.equal(ci.includes('prettier --check .'), true);
+  assert.equal(ci.includes('continue-on-error: true'), true);
+});
+
+test('add reaches minimal preset, updates shared files without duplicating manifest entries, and validates input', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { constraints: ['ts/test'] });
+  const plan = planAdd(root, {
+    constraints: ['ts/lint', 'ts/format', 'ts/typecheck', 'ts/coverage', 'ts/no-empty-catch'],
+  });
+  applyAdd(plan);
+
+  const manifest = readManifest(root);
+  assert.equal(manifest.constraints.length, 6);
+  assert.equal(manifest.preset, 'minimal');
+  assert.equal(manifest.files.filter((file) => file.path === 'vitest.config.ts').length, 1);
+  assert.equal(existsSync(join(root, 'vitest.config.ts')), true);
+  assert.equal(auditProject(root).summary.errors, 0);
+  assert.equal(auditProject(root).summary.warnings, 0);
+
+  assert.throws(
+    () => planAdd(root, { constraints: ['ts/lint'] }),
+    (error: unknown) => hasErrorCode(error, 'constraint-already-selected'),
+  );
+  assert.throws(
+    () => planAdd(root, { constraints: ['ts/unknown'] }),
+    (error: unknown) => hasErrorCode(error, 'unknown-constraint'),
+  );
+  assert.throws(
+    () => planAdd(root, { constraints: ['ts/lint'], report: ['ts/test'] }),
+    (error: unknown) => hasErrorCode(error, 'invalid-report-constraint'),
+  );
+  assert.throws(
+    () => planAdd(root, { constraints: [] }),
+    (error: unknown) => hasErrorCode(error, 'constraint-selection-required'),
+  );
+});
+
+test('add reports missing packages excluding already declared ones', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { constraints: ['ts/typecheck'] });
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
+    devDependencies: Record<string, string>;
+  };
+  pkg.devDependencies = { typescript: '^6.0.3', '@types/node': '^26.0.0' };
+  writeFileSync(join(root, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
+
+  const plan = planAdd(root, { constraints: ['ts/lint', 'ts/coverage'] });
+  assert.deepEqual(plan.missingPackages, ['oxlint', 'vitest', '@vitest/coverage-v8']);
+  assert.equal(plan.installCommand, 'pnpm add -D oxlint vitest @vitest/coverage-v8');
+});
+
+test('add handles untracked conflicts, adopt, and locally modified shared hooks atomically', (t) => {
+  const root = makeTypeScriptProject(t);
+  writeFileSync(join(root, '.oxlintrc.json'), '{"custom": true}\n');
+  initializeProject(root, { constraints: ['ts/typecheck'] });
+
+  const before = readFileSync(join(root, '.harness', 'manifest.json'), 'utf8');
+  assert.throws(
+    () => planAdd(root, { constraints: ['ts/lint'] }),
+    (error: unknown) => hasErrorCode(error, 'add-conflict'),
+  );
+  assert.equal(readFileSync(join(root, '.harness', 'manifest.json'), 'utf8'), before);
+  assert.equal(existsSync(join(root, '.harness', 'fixtures', 'lint', 'good.ts')), false);
+
+  const adoptPlan = planAdd(root, { constraints: ['ts/lint'], adopt: true });
+  applyAdd(adoptPlan);
+  assert.equal(readFileSync(join(root, '.oxlintrc.json'), 'utf8'), '{"custom": true}\n');
+  assert.equal(
+    readManifest(root).files.find((file) => file.path === '.oxlintrc.json')?.ownership,
+    'manual',
+  );
+
+  const hookRoot = makeTypeScriptProject(t);
+  initializeProject(hookRoot, { constraints: ['ts/lint'] });
+  const hookPath = join(hookRoot, '.githooks', 'pre-commit');
+  const edited = `${readFileSync(hookPath, 'utf8')}# local customization\n`;
+  writeFileSync(hookPath, edited);
+  const manifestBefore = readFileSync(join(hookRoot, '.harness', 'manifest.json'), 'utf8');
+
+  assert.throws(
+    () => planAdd(hookRoot, { constraints: ['ts/format'] }),
+    (error: unknown) => hasErrorCode(error, 'add-conflict'),
+  );
+  assert.equal(readFileSync(hookPath, 'utf8'), edited);
+  assert.equal(readFileSync(join(hookRoot, '.harness', 'manifest.json'), 'utf8'), manifestBefore);
+  assert.equal(existsSync(join(hookRoot, '.prettierrc.json')), false);
+});
+
+test('add activates newly introduced local hooks in a git repository', (t) => {
+  try {
+    execFileSync('git', ['--version'], { stdio: 'ignore' });
+  } catch {
+    t.skip('git is not available');
+    return;
+  }
+  const root = makeTypeScriptProject(t);
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  initializeProject(root, { constraints: ['ts/coverage'] });
+  assert.equal(existsSync(join(root, '.githooks', 'pre-commit')), false);
+
+  const plan = planAdd(root, { constraints: ['ts/lint'] });
+  applyAdd(plan);
+  const manifest = readManifest(root);
+  assert.equal(manifest.hooks?.installed, true);
+  assert.equal(
+    execFileSync('git', ['config', '--get', 'core.hooksPath'], {
+      cwd: root,
+      encoding: 'utf8',
+    }).trim(),
+    '.githooks',
+  );
+  assert.equal(auditProject(root).summary.errors, 0);
+});
+
+test('retire deletes only unmodified exclusive managed files, updates hooks/CI, and reports unused packages', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root);
+  const beforeRetire = readFileSync(join(root, '.oxlintrc.json'), 'utf8');
+
+  const dryRun = planRetire(root, { constraints: ['ts/lint'] });
+  assert.equal(existsSync(join(root, '.oxlintrc.json')), true);
+  assert.equal(readFileSync(join(root, '.oxlintrc.json'), 'utf8'), beforeRetire);
+  assert.deepEqual(dryRun.removedPackages, ['oxlint']);
+  assert.ok(dryRun.removed.includes('.oxlintrc.json'));
+  assert.equal(dryRun.removed.includes('tsconfig.json'), false);
+
+  const applied = applyRetire(dryRun);
+  assert.equal(applied.audit.summary.errors, 0, JSON.stringify(applied.audit.findings));
+  assert.equal(applied.audit.summary.warnings, 0, JSON.stringify(applied.audit.findings));
+  assert.equal(existsSync(join(root, '.oxlintrc.json')), false);
+  assert.equal(existsSync(join(root, '.harness', 'fixtures', 'lint')), false);
+  assert.equal(existsSync(join(root, '.prettierrc.json')), true);
+
+  const hook = readFileSync(join(root, '.githooks', 'pre-commit'), 'utf8');
+  assert.equal(hook.includes('oxlint'), false);
+  assert.equal(hook.includes('prettier --check .'), true);
+  const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.equal(ci.includes('oxlint'), false);
+  assert.equal(ci.includes('tsc --noEmit'), true);
+
+  const manifest = readManifest(root);
+  assert.equal(manifest.constraints.length, 5);
+  assert.equal(
+    manifest.constraints.some((c) => c.id === 'ts/lint'),
+    false,
+  );
+  assert.equal(manifest.preset, 'custom');
+});
+
+test('retire keeps shared files, leaves seeded and modified files untracked, and handles empty result', (t) => {
+  const sharedRoot = makeTypeScriptProject(t);
+  initializeProject(sharedRoot);
+  applyRetire(planRetire(sharedRoot, { constraints: ['ts/coverage'] }));
+  assert.equal(existsSync(join(sharedRoot, 'vitest.config.ts')), true);
+  assert.equal(auditProject(sharedRoot).summary.errors, 0);
+  assert.equal(auditProject(sharedRoot).summary.warnings, 0);
+
+  const leftRoot = makeTypeScriptProject(t);
+  initializeProject(leftRoot);
+  writeFileSync(join(leftRoot, '.oxlintrc.json'), '{"modified": true}\n');
+  const leftPlan = planRetire(leftRoot, { constraints: ['ts/lint', 'ts/typecheck'] });
+  const leftApplied = applyRetire(leftPlan);
+  assert.equal(existsSync(join(leftRoot, '.oxlintrc.json')), true);
+  assert.equal(existsSync(join(leftRoot, 'tsconfig.json')), true);
+  assert.equal(
+    leftApplied.left
+      .map((item) => item.path)
+      .sort()
+      .join(','),
+    '.oxlintrc.json,tsconfig.json',
+  );
+  const leftManifest = readManifest(leftRoot);
+  assert.equal(
+    leftManifest.files.some(
+      (file) => file.path === '.oxlintrc.json' || file.path === 'tsconfig.json',
+    ),
+    false,
+  );
+  assert.equal(leftApplied.audit.summary.errors, 0);
+
+  const emptyRoot = makeTypeScriptProject(t);
+  execFileSync('git', ['init', '-q'], { cwd: emptyRoot });
+  initializeProject(emptyRoot, { constraints: ['ts/lint'] });
+  assert.equal(existsSync(join(emptyRoot, '.githooks', 'pre-commit')), true);
+  const allGone = applyRetire(planRetire(emptyRoot, { constraints: ['ts/lint'] }));
+  assert.equal(existsSync(join(emptyRoot, '.githooks', 'pre-commit')), false);
+  assert.equal(existsSync(join(emptyRoot, '.github', 'workflows', 'ci.yml')), false);
+  assert.equal(allGone.manifest.constraints.length, 0);
+  assert.equal(allGone.manifest.files.length, 0);
+  assert.equal(allGone.manifest.hooks, undefined);
+  assert.equal(allGone.audit.summary.errors, 0);
+  assert.equal(allGone.audit.summary.warnings, 0);
+  assert.equal(existsSync(join(emptyRoot, '.githooks')), false);
+
+  assert.throws(
+    () => planRetire(emptyRoot, { constraints: ['ts/lint'] }),
+    (error: unknown) => hasErrorCode(error, 'constraint-not-selected'),
+  );
+  assert.throws(
+    () => planRetire(emptyRoot, { constraints: [] }),
+    (error: unknown) => hasErrorCode(error, 'constraint-selection-required'),
+  );
+});
+
+test('retire merge sidecars for modified hooks resolve cleanly and preflight failures write nothing', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root);
+  const hookPath = join(root, '.githooks', 'pre-commit');
+  writeFileSync(hookPath, `${readFileSync(hookPath, 'utf8')}# keep my note\n`);
+
+  const plan = planRetire(root, { constraints: ['ts/lint'] });
+  const applied = applyRetire(plan);
+  assert.equal(readFileSync(hookPath, 'utf8').includes('oxlint'), true);
+  assert.equal(readFileSync(`${hookPath}.new`, 'utf8').includes('oxlint'), false);
+  assert.equal(applied.audit.summary.errors, 0);
+  assert.equal(
+    applied.audit.findings.some(
+      (f) => f.code === 'merge-pending' && f.path === '.githooks/pre-commit',
+    ),
+    true,
+  );
+
+  const freshPlan = planRetire(root, { constraints: ['ts/test'] });
+  const manifestPath = join(root, '.harness', 'manifest.json');
+  writeFileSync(manifestPath, `${readFileSync(manifestPath, 'utf8')}\n`);
+  assert.throws(
+    () => applyRetire(freshPlan),
+    (error: unknown) => hasErrorCode(error, 'manifest-modified'),
+  );
+  assert.equal(existsSync(join(root, '.harness', 'fixtures', 'test', 'good.test.ts')), true);
+
+  writeFileSync(hookPath, readFileSync(`${hookPath}.new`, 'utf8'));
+  applyResolve(planResolve(root));
+  assert.equal(existsSync(`${hookPath}.new`), false);
+  assert.equal(auditProject(root).summary.errors, 0);
+  assert.equal(auditProject(root).summary.warnings, 0);
+});

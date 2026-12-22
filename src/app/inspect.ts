@@ -1,5 +1,5 @@
 import type { StackAdapter, ProjectFacts } from '../core/types.ts';
-import { adapterFor } from './helpers.ts';
+import { adapterFor } from './adapters.ts';
 import { detectProject } from '../core/project.ts';
 
 export interface InspectResult {

@@ -30,7 +30,7 @@ node src/cli/main.ts selftest --root fixtures/ts-minimal
 
 - The repo root dogfoods a selected subset directly through `package.json` scripts rather than through an initialized `.harness/` manifest: Oxlint (including `no-empty` for empty catch blocks, `no-debugger`, and `correctness` rules), Prettier, and `scripts/check-whitespace.mjs` run inside `pnpm run check`. Root stays on `typescript@^7.1.2`, so do not copy the generated `check-no-empty-catch.mjs` (it requires the TypeScript 6 compiler API) into the root.
 - `fixtures/` is excluded from root Oxlint and Prettier configs because committed fixtures contain intentional anti-patterns and generated target files. Do not run `init` at the repo root.
-- `tests/harness-kit.test.ts` (`pnpm test`) is fast and offline; its selftests use small stub scripts and do not replace real-tool verification. `tests/e2e.ts` (`pnpm run test:e2e`) exercises the built `dist/cli/main.js` with real package installs, real selftests, real project `checkCommand`s, and real git hook execution. Note: `tests/*.test.ts` glob intentionally excludes `tests/e2e.ts`.
+- Unit tests in `tests/*.test.ts` (`pnpm test`, split by domain with shared helpers in `tests/helpers.ts`) are fast and offline; its selftests use small stub scripts and do not replace real-tool verification. `tests/e2e.ts` (`pnpm run test:e2e`) exercises the built `dist/cli/main.js` with real package installs, real selftests, real project `checkCommand`s, and real git hook execution. Note: `tests/*.test.ts` glob intentionally excludes `tests/e2e.ts`.
 - `node:test` suites create temporary directories in the OS temp dir and clean them up. When manually testing `init` in a throwaway Git checkout, pass `--no-hooks` so `git config core.hooksPath` is not modified.
 
 ## Git workflow
@@ -66,13 +66,13 @@ node src/cli/main.ts selftest --root fixtures/ts-minimal
 
 See `docs/architecture.md` and `docs/upgrade.md` for full details.
 
-- `src/cli/main.ts`: thin argument parser, text/JSON formatting, and exit codes. No template logic or file-writing policy.
+- `src/cli/`: `main.ts` is thin command dispatch and exit codes (`args.ts` for argument parsing and validation, `format.ts` for text/JSON formatting). No template logic or file-writing policy.
 - `src/app/`: use cases. Never call `writeFileSync` or mutate project files directly; build a `ChangeSet` and apply it through `applyChangeSet` in `src/core/change-set.ts`.
 - `src/core/`: manifest schema validation, SHA-256 hashes, ownership, path/symlink containment (`resolveInsideRoot`), and `ChangeSet` preflight/apply. Every planned path and expected hash is validated before any write; the manifest is written last.
-- `src/adapters/`: stack-specific knowledge, constraints, commands, templates, fixture paths, and package requirements. Each `ConstraintDefinition` declares its `files` and `packages` so `buildPlan(facts, selection)` can filter subsets without dead files or packages. Add new stacks as sibling adapters selected through `src/app/helpers.ts` (`adapterFor`), not as new CLI implementations.
+- `src/adapters/`: stack-specific knowledge, constraints, commands, templates, fixture paths, and package requirements. Each `ConstraintDefinition` declares its `files` and `packages` so `buildPlan(facts, selection)` can filter subsets without dead files or packages. Add new stacks as sibling adapters selected through `src/app/adapters.ts` (`adapterFor`), not as new CLI implementations.
 - Keep command specifications (`checkCommand`, `selftest.command`) as argument arrays and pass them directly to `runCommand` in `src/core/commands.ts`; never join and execute them through a shell for execution. Render shell text with `commandToText` (quotes special args).
 - `stageFile` lives once in `src/core/stages.ts` (exhaustive over the three stages) and is shared by both adapters and application code. `src/app/wiring.ts` holds the `hasActiveWiring` matcher used by `audit` and `upgrade`. `src/app/resolve.ts` handles merge-sidecar resolution via `ChangeSet`.
-- `src/app/add.ts` and `src/app/retire.ts` implement incremental constraint addition and retirement on initialized projects (both dry-run by default, `--apply` writes via `applyChangeSet`). Shared rendering context and hook-install helpers live in `src/app/helpers.ts` — reuse them instead of duplicating `packageManagerSpec` or `core.hooksPath` logic.
+- `src/app/add.ts` and `src/app/retire.ts` implement incremental constraint addition and retirement on initialized projects (both dry-run by default, `--apply` writes via `applyChangeSet`). Shared adapter lookup and manifest metadata helpers live in `src/app/adapters.ts`, rendering context and package-manager helpers in `src/app/packages.ts`, and Git hook helpers in `src/app/hooks.ts` — reuse them instead of duplicating `packageManagerSpec` or `core.hooksPath` logic.
 
 ## Ownership, manifests, and upgrades
 

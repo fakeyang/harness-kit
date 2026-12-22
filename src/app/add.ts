@@ -14,18 +14,14 @@ import type {
   SelectionOptions,
 } from '../core/types.ts';
 import { auditProject } from './audit.ts';
+import { adapterFor, computePreset, manifestConstraint } from './adapters.ts';
+import { configuredHooksPath, hasLocalHookFiles, installHooks } from './hooks.ts';
 import {
-  adapterFor,
-  computePreset,
-  configuredHooksPath,
-  hasLocalHookFiles,
   installCommand as formatInstallCommand,
-  installHooks,
-  manifestConstraint,
   packageNameOf,
   readDeclaredPackageNames,
   renderContext,
-} from './helpers.ts';
+} from './packages.ts';
 import { validateSelection } from './plan.ts';
 
 export interface AddOptions extends SelectionOptions {
