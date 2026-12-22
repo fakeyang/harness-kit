@@ -23,6 +23,52 @@ Python support arrives after the TypeScript flow is verified end to end.
 
 The first TypeScript slice pins `typescript@^6.0.3` because the project-owned `no-empty-catch` check uses the TypeScript 6 JavaScript compiler API. TypeScript 7 exposes a different native API; supporting it is a later adapter change.
 
+## Agent integration (skill and plugins)
+
+`harness-kit` is driven by a CLI, and this repository also ships an agent skill (`skills/harness-kit/SKILL.md`) that teaches coding agents how to interview the project owner, choose constraints, run dry-run plans, get approval, and verify with `selftest` and `audit`. It follows the cross-agent [Agent Skills](https://agentskills.io/specification) standard (`name: harness-kit`, directory `skills/harness-kit/`).
+
+### Install the skill (cross-agent via `npx skills`)
+
+The [`skills`](https://github.com/vercel-labs/skills) installer (Node >=22.20) detects installed agents and places skills into shared/agent directories (`.agents/skills/` for Kimi Code, Codex, Cursor, etc., plus `.claude/skills/` links for Claude Code) and records `skills-lock.json` for team sharing:
+
+```sh
+npx skills add fakeyang/harness-kit          # project-level (recommended, committed with team)
+npx skills add fakeyang/harness-kit -g       # user-level (all projects)
+npx skills add fakeyang/harness-kit --list   # preview before installing
+```
+
+Once published to npm and installed as a project devDependency, `npx skills sync -y` also syncs the skill bundled inside `node_modules/harness-kit/skills/` with your dependencies.
+
+### Install as an editor plugin
+
+Both plugin manifests package the same `./skills/` directory (no duplicated skill copy):
+
+- **Kimi Code** (user-level install via `kimi.plugin.json`): run in Kimi Code and then reload:
+  ```text
+  /plugins install https://github.com/fakeyang/harness-kit
+  /reload
+  ```
+  Invoke manually with `/skill:harness-kit:harness-kit` (or let the model invoke it automatically by description).
+
+- **Claude Code** (`.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`): run in a shell (or use the matching `/plugin marketplace add` and `/plugin install` commands inside Claude Code):
+  ```sh
+  claude plugin marketplace add fakeyang/harness-kit
+  claude plugin install harness-kit@harness-kit
+  ```
+  Invoke in a Claude Code session with `/harness-kit:harness-kit`.
+
+### CLI prerequisite
+
+The skill contains workflow instructions only; running constraints requires the `harness-kit` CLI (Node >=22.18). The package is **not yet published to npm** (the npm name is currently unregistered). Until it is published, install the CLI from a checkout (`npm install -g .` runs `prepack` to build `dist/` and links the `harness-kit` binary globally):
+
+```sh
+git clone https://github.com/fakeyang/harness-kit.git
+cd harness-kit
+npm install -g .
+```
+
+After npm publication, `npm install -g harness-kit` (global) or `pnpm add -D harness-kit` (project-local `pnpm exec harness-kit`) can be used instead. Do not run `init` at a repository root you only wanted to inspect; `plan` is read-only.
+
 ## Development
 
 ```sh

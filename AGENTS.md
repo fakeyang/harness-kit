@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Instructions for AI coding agents working on the `harness-kit` repository itself. For how to use the tool on other projects, see `skill/SKILL.md` and `README.md`.
+Instructions for AI coding agents working on the `harness-kit` repository itself. For how to use the tool on other projects, see `skills/harness-kit/SKILL.md` and `README.md`.
 
 ## Commands
 
@@ -45,7 +45,7 @@ node src/cli/main.ts selftest --root fixtures/ts-minimal
 
 - Report only checks you actually ran in this session; never report unrun or failing commands as passing. State plainly what remains unverified.
 - Use focused checks while iterating. Before finishing an implementation task, `pnpm run check` must pass; also run `pnpm run test:e2e` whenever changing templates, constraints, hooks/CI wiring, `packageManager` commands, manifest rules, or `init`/`add`/`retire`/`selftest`/`audit`/`upgrade`/`resolve` behavior.
-- Keep code, docs, and skill instructions in sync in the same change: CLI flags, manifest fields/validation, ownership or sidecar semantics, hook/CI rendering, and command behavior changes must update the matching files in `docs/` (`manifest.md`, `upgrade.md`, `lifecycle.md`, `architecture.md`), `README.md`, `README.zh-CN.md`, and `skill/SKILL.md` when affected. Record breaking changes and user migration steps in `docs/upgrade.md`.
+- Keep code, docs, and skill instructions in sync in the same change: CLI flags, manifest fields/validation, ownership or sidecar semantics, hook/CI rendering, and command behavior changes must update the matching files in `docs/` (`manifest.md`, `upgrade.md`, `lifecycle.md`, `architecture.md`), `README.md`, `README.zh-CN.md`, and `skills/harness-kit/SKILL.md` when affected. Record breaking changes and user migration steps in `docs/upgrade.md`.
 - Do not upgrade dependency major versions or add new dependencies without checking whether an existing dependency already covers the need, and report new dependencies to the user.
 
 ## Runtime and module rules
@@ -72,6 +72,7 @@ See `docs/architecture.md` and `docs/upgrade.md` for full details.
 - `src/adapters/`: stack-specific knowledge, constraints, commands, templates, fixture paths, and package requirements. Each `ConstraintDefinition` declares its `files` and `packages` so `buildPlan(facts, selection)` can filter subsets without dead files or packages. Add new stacks as sibling adapters selected through `src/app/adapters.ts` (`adapterFor`), not as new CLI implementations.
 - Keep command specifications (`checkCommand`, `selftest.command`) as argument arrays and pass them directly to `runCommand` in `src/core/commands.ts`; never join and execute them through a shell for execution. Render shell text with `commandToText` (quotes special args).
 - `stageFile` lives once in `src/core/stages.ts` (exhaustive over the three stages) and is shared by both adapters and application code. `src/app/wiring.ts` holds the `hasActiveWiring` matcher used by `audit` and `upgrade`. `src/app/resolve.ts` handles merge-sidecar resolution via `ChangeSet`.
+- Skill and plugin distribution: the user-facing agent skill lives at `skills/harness-kit/SKILL.md` (frontmatter `name` must equal directory `harness-kit`) and ships in npm `files` (`["dist", "skills"]`). `kimi.plugin.json` (`skills: "./skills/"`), `.claude-plugin/plugin.json` (uses default `skills/` scan; keep the redundant `skills` key out to avoid double scanning), and `.claude-plugin/marketplace.json` (`source: "./"`, entry name equal to manifest `name`, no redundant entry `version`) package that single skill. `version` in `kimi.plugin.json` and `.claude-plugin/plugin.json` must match `package.json` `version` and `TOOL_VERSION` (enforced by `tests/skill.test.ts`). Keep README agent/CLI install instructions accurate: the package is not on npm yet.
 - `src/app/add.ts` and `src/app/retire.ts` implement incremental constraint addition and retirement on initialized projects (both dry-run by default, `--apply` writes via `applyChangeSet`). Shared adapter lookup and manifest metadata helpers live in `src/app/adapters.ts`, rendering context and package-manager helpers in `src/app/packages.ts`, and Git hook helpers in `src/app/hooks.ts` — reuse them instead of duplicating `packageManagerSpec` or `core.hooksPath` logic.
 
 ## Ownership, manifests, and upgrades

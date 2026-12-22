@@ -1,0 +1,15 @@
+{
+  "name": "harness-kit",
+  "description": "Harness Kit agent plugin marketplace",
+  "owner": {
+    "name": "YangCai",
+    "email": "realcaiyang@outlook.com"
+  },
+  "plugins": [
+    {
+      "name": "harness-kit",
+      "source": "./",
+      "description": "Design, generate, verify, audit, and upgrade project harness constraints"
+    }
+  ]
+}

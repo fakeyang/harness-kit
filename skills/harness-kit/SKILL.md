@@ -11,7 +11,13 @@ The tool is deterministic. You provide design judgment and conversation; the CLI
 
 ## Command
 
-Use the installed `harness-kit` command, or from a checkout run `node <harness-kit-checkout>/src/cli/main.ts` (Node >=22.18) or `node <harness-kit-checkout>/dist/cli/main.js` (after `pnpm run build`). The CLI runs on Node and the first adapter targets TypeScript/Node projects.
+Locate the CLI in this order and use one resolved command form consistently for the session:
+
+1. Project-local binary in the target project: `pnpm exec harness-kit` (pnpm projects) or `npx --no-install harness-kit` (npm projects).
+2. Global `harness-kit` on `PATH` (check with `command -v harness-kit`).
+3. If neither exists, tell the user the CLI is missing and ask how to install it; do not silently install global packages. Until the package is published to npm, a local checkout can be installed globally with `npm install -g .` from the checkout root (runs `prepack` and links `harness-kit`). Once published, `npm install -g harness-kit` (global) or `pnpm add -D harness-kit` (project devDependency) work. Inside a harness-kit checkout you can also run `node src/cli/main.ts` (Node >=22.18) or `node dist/cli/main.js` (after `pnpm run build`) directly.
+
+The CLI runs on Node and the first adapter targets TypeScript/Node projects.
 
 Always use `--json` when you need to inspect structured results:
 

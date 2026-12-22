@@ -1,0 +1,12 @@
+{
+  "name": "harness-kit",
+  "displayName": "Harness Kit",
+  "version": "0.1.0",
+  "description": "Design, generate, verify, audit, and upgrade project harness constraints",
+  "author": {
+    "name": "YangCai",
+    "email": "realcaiyang@outlook.com"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/fakeyang/harness-kit"
+}

@@ -23,6 +23,52 @@ Python 支持将在 TypeScript 流程完成端到端验证后加入。
 
 首个 TypeScript 切片固定使用 `typescript@^6.0.3`，因为项目自有的 `no-empty-catch` 检查使用了 TypeScript 6 的 JavaScript 编译器 API。TypeScript 7 提供了不同的原生 API，相关支持属于后续适配器改动。
 
+## Agent 集成（技能与插件）
+
+`harness-kit` 的核心是 CLI，本仓库同时附带一个面向 agent 的技能文件（`skills/harness-kit/SKILL.md`），教 agent 如何访谈项目负责人、挑选约束、先跑 dry-run 计划并征得同意，最后用 `selftest` 和 `audit` 验证。它遵循跨 agent 的 [Agent Skills](https://agentskills.io/specification) 开放规范（`name: harness-kit`，目录为 `skills/harness-kit/`）。
+
+### 安装技能（跨 agent 通用：`npx skills`）
+
+[`skills`](https://github.com/vercel-labs/skills) 安装器（需要 Node >=22.20）会自动检测已安装的 agent，把技能放进共享目录或对应 agent 目录（Kimi Code、Codex、Cursor 等放到 `.agents/skills/`，Claude Code 额外链接到 `.claude/skills/`），并生成 `skills-lock.json` 方便团队锁定版本共享：
+
+```sh
+npx skills add fakeyang/harness-kit          # 项目级安装（推荐，随团队仓库提交共享）
+npx skills add fakeyang/harness-kit -g       # 用户级安装（对所有项目生效）
+npx skills add fakeyang/harness-kit --list   # 安装前先预览可发现的技能
+```
+
+等后续发布到 npm 并作为项目 devDependency 安装后，也可以运行 `npx skills sync -y` 把 `node_modules/harness-kit/skills/` 里随包附带的技能同步到 agent 目录。
+
+### 作为编辑器插件安装
+
+两种插件清单都指向同一份 `./skills/` 目录，不会重复维护技能内容：
+
+- **Kimi Code**（通过 `kimi.plugin.json` 安装，用户级生效）：在 Kimi Code 里执行后重载：
+  ```text
+  /plugins install https://github.com/fakeyang/harness-kit
+  /reload
+  ```
+  可手动用 `/skill:harness-kit:harness-kit` 调用，或让模型根据 `description` 自动触发。
+
+- **Claude Code**（`.claude-plugin/plugin.json` 与 `.claude-plugin/marketplace.json`）：在 shell 中执行（或在 Claude Code 会话内使用对应的 `/plugin marketplace add` 和 `/plugin install` 命令）：
+  ```sh
+  claude plugin marketplace add fakeyang/harness-kit
+  claude plugin install harness-kit@harness-kit
+  ```
+  在 Claude Code 会话中用 `/harness-kit:harness-kit` 调用。
+
+### 前置条件：安装 CLI
+
+技能文件只是给 agent 看的操作说明，真正执行约束生成和检查还需要 `harness-kit` CLI（Node >=22.18）。**目前包尚未发布到 npm**（npm 上的包名当前还未注册）。在发布之前，可以先从仓库源码安装 CLI（`npm install -g .` 会执行 `prepack` 构建 `dist/` 并把 `harness-kit` 链接到全局 PATH）：
+
+```sh
+git clone https://github.com/fakeyang/harness-kit.git
+cd harness-kit
+npm install -g .
+```
+
+等发布到 npm 后，即可改用 `npm install -g harness-kit`（全局）或 `pnpm add -D harness-kit`（项目局部 `pnpm exec harness-kit`）。
+
 ## 开发
 
 ```sh
