@@ -28,6 +28,12 @@ node src/cli/main.ts selftest --root fixtures/ts-minimal
 - `tests/harness-kit.test.ts` (`pnpm test`) is fast and offline; its selftests use small stub scripts and do not replace real-tool verification. `tests/e2e.ts` (`pnpm run test:e2e`) exercises the built `dist/cli/main.js` with real package installs, real selftests, real project `checkCommand`s, and real git hook execution. Note: `tests/*.test.ts` glob intentionally excludes `tests/e2e.ts`.
 - `node:test` suites create temporary directories in the OS temp dir and clean them up. When manually testing `init` in a throwaway Git checkout, pass `--no-hooks` so `git config core.hooksPath` is not modified.
 
+## Git workflow
+
+- Do local development on branch `fakeyang` (never commit directly to local `master`).
+- When development is complete and `pnpm run check` (plus `pnpm run test:e2e` when relevant) passes: commit on `fakeyang`, push to `origin fakeyang` (`git push -u origin fakeyang`), and open a pull request from `fakeyang` into `master`.
+- Only commit or push when the user explicitly asks.
+
 ## Runtime and module rules
 
 - `"type": "module"`. Relative imports in `src/` and `tests/` must use the `.ts` extension (`allowImportingTsExtensions`).
