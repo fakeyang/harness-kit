@@ -148,10 +148,13 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
 
       if (!fileExists(root, tracked.path)) {
         if (tracked.ownership !== 'managed') {
-          warnings.push(
-            `${tracked.path} is missing on disk; restore it or wire the new constraint manually.`,
+          const unwired = addedConstraints
+            .filter((constraint) => constraint.stages.includes(stage))
+            .map((constraint) => constraint.id);
+          throw new HarnessError(
+            'add-conflict',
+            `Required stage file ${tracked.path} is missing on disk and is ${tracked.ownership}-owned, so add cannot wire ${unwired.join(', ')} safely. Restore the file before running add so its wiring can be reviewed.`,
           );
-          continue;
         }
         changes.set(tracked.path, {
           path: tracked.path,
@@ -222,6 +225,7 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
         templateVersion: template.version,
         ownership: 'manual',
         sha256: sha256(readTextFile(root, file.path)),
+        ...(file.mode === undefined ? {} : { mode: file.mode }),
       });
       if (stage !== undefined) {
         warnings.push(
@@ -264,12 +268,7 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
   const installHooksEnabled = options.installHooks !== false && hasLocalHooks;
   const existingHooksPath = facts.hasGit && hasLocalHooks ? configuredHooksPath(root) : null;
 
-  if (
-    !previouslyHadLocalHooks &&
-    installHooksEnabled &&
-    existingHooksPath !== null &&
-    existingHooksPath !== '.githooks'
-  ) {
+  if (installHooksEnabled && existingHooksPath !== null && existingHooksPath !== '.githooks') {
     throw new HarnessError(
       'hooks-conflict',
       `Git core.hooksPath is already ${existingHooksPath}. Use --no-hooks to keep it unchanged and integrate the generated hooks explicitly.`,

@@ -59,13 +59,17 @@ Both plugin manifests package the same `./skills/` directory (no duplicated skil
 
 ### CLI prerequisite
 
-The skill contains workflow instructions only; running constraints requires the `harness-kit` CLI (Node >=22.18). The package is **not yet published to npm** (the npm name is currently unregistered). Until it is published, install the CLI from a checkout (`npm install -g .` runs `prepack` to build `dist/` and links the `harness-kit` binary globally):
+The skill contains workflow instructions only; running constraints requires the `harness-kit` CLI (Node >=22.18). The package is **not yet published to npm** (the npm name is currently unregistered). Until it is published, install the CLI from a checkout:
 
 ```sh
 git clone https://github.com/fakeyang/harness-kit.git
 cd harness-kit
+pnpm install
+pnpm run build
 npm install -g .
 ```
+
+For a local directory, `npm install -g .` symlinks the checkout into global `node_modules` without running `prepack`; without a prebuilt `dist/cli/main.js` it does not even create the global `bin` link. Build `dist/` first as shown above, keep the checkout directory in place afterwards, and ensure the npm global bin directory is on `PATH`.
 
 After npm publication, `npm install -g harness-kit` (global) or `pnpm add -D harness-kit` (project-local `pnpm exec harness-kit`) can be used instead. Do not run `init` at a repository root you only wanted to inspect; `plan` is read-only.
 
@@ -89,10 +93,10 @@ pnpm run harness -- upgrade --root fixtures/ts-minimal
 To customize constraints on a project:
 
 - `plan` / `init` accept `--constraints ts/lint,ts/typecheck`, `--exclude ts/coverage`, and `--report ts/lint` (non-blocking rollout via `|| true` in hooks and `continue-on-error: true` in CI). Explicit subsets use preset `custom`.
-- When conflicting files already exist, `init --adopt` keeps them unchanged and tracks them as `manual` so `audit` checks their wiring. Run `plan` on an initialized project to see tracked files instead of conflicts.
-- `add --constraints a,b` (and optional `--report` / `--adopt` / `--no-hooks`) adds catalog constraints to an initialized project; `retire --constraints a,b` retires them. Both are dry runs by default and apply with `--apply` (plus optional `--selftest`). `add` updates hooks/CI and reports `missingPackages` + `installCommand`; `retire` deletes only unmodified `managed` files exclusive to retired constraints, keeps shared/seeded/locally modified files on disk, and reports `removedPackages` without uninstalling packages.
+- When conflicting files already exist, `init --adopt` keeps them unchanged and tracks them as `manual` so `audit` checks their wiring (and expected hook executable bits via the template `mode`, without chmodding adopted files). Run `plan` on an initialized project to see tracked files instead of conflicts.
+- `add --constraints a,b` (and optional `--report` / `--adopt` / `--no-hooks`) adds catalog constraints to an initialized project; `retire --constraints a,b` retires them. Both are dry runs by default and apply with `--apply` (plus optional `--selftest`). `add` updates hooks/CI and reports `missingPackages` + `installCommand`; it fails preflight with `add-conflict` on locally modified, `manual`, or missing non-`managed` stage files, and with `hooks-conflict` on a non-`.githooks` `core.hooksPath` unless `--no-hooks` is passed (which never changes `core.hooksPath`). `retire` deletes only unmodified `managed` files exclusive to retired constraints, keeps shared/seeded/locally modified files on disk, and reports `removedPackages` without uninstalling packages.
 - npm commands run via `npx --no-install` so missing binaries fail instead of auto-downloading; generated pnpm CI pins `pnpm/action-setup` to the `package.json` `packageManager` version (default `10`).
-- `upgrade` reports `notices` for missing files and newer `seeded`/`manual` templates, never silently overwrites modified `managed` files, and defers catalog command changes when modified hook/CI files can only receive `.new` sidecars. After merging sidecars, review `resolve` and apply with `resolve --apply` (`--selftest` can run self-tests after `upgrade/add/retire --apply`, and `selftest --constraints a,b` filters self-tests).
+- `upgrade` reports `notices` for missing files and newer `seeded`/`manual` templates, never silently overwrites modified `managed` files, and defers catalog command changes when modified hook/CI files can only receive `.new` sidecars. After merging sidecars, review `resolve` and apply with `resolve --apply` (`--selftest` can run self-tests after `upgrade/add/retire --apply`, and `selftest --constraints a,b` filters self-tests). If `resolve` runs on an unmerged target, it removes only the sidecar with a warning and keeps the previous baseline hash and `templateVersion`, so local edits stay protected by `merge` on a later `upgrade`.
 
 See [docs/architecture.md](docs/architecture.md), [docs/lifecycle.md](docs/lifecycle.md), [docs/manifest.md](docs/manifest.md), and [docs/upgrade.md](docs/upgrade.md).
 

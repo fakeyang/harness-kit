@@ -282,19 +282,24 @@ test('resolve closes the merge loop and cleans up sidecars atomically', (t) => {
   assert.equal(readFileSync(join(root, '.harness', 'manifest.json'), 'utf8'), beforeHash);
 });
 
-test('resolve keeps templateVersion when target content was never merged', (t) => {
+test('resolve keeps baseline hash and templateVersion when target content was never merged', (t) => {
   const root = makeTypeScriptProject(t);
   initializeProject(root);
 
   const ignorePath = join(root, '.prettierignore');
-  writeFileSync(ignorePath, 'custom ignore content\n');
+  const manifestBefore = readManifest(root);
+  const initialEntry = manifestBefore.files.find((file) => file.path === '.prettierignore');
+  assert.ok(initialEntry);
+  const baselineHash = initialEntry.sha256;
+  const localContent = 'custom ignore content\n';
+  writeFileSync(ignorePath, localContent);
   const oldTime = new Date(Date.now() - 60_000);
   utimesSync(ignorePath, oldTime, oldTime);
-  const manifest = readManifest(root);
-  const entry = manifest.files.find((file) => file.path === '.prettierignore');
-  assert.ok(entry);
-  entry.templateVersion = 0;
-  writeFileSync(join(root, '.harness', 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  initialEntry.templateVersion = 0;
+  writeFileSync(
+    join(root, '.harness', 'manifest.json'),
+    `${JSON.stringify(manifestBefore, null, 2)}\n`,
+  );
 
   applyUpgrade(planUpgrade(root));
   assert.equal(existsSync(`${ignorePath}.new`), true);
@@ -309,6 +314,8 @@ test('resolve keeps templateVersion when target content was never merged', (t) =
   assert.equal(existsSync(`${ignorePath}.new`), false);
   const afterUnmerged = readManifest(root).files.find((file) => file.path === '.prettierignore');
   assert.equal(afterUnmerged?.templateVersion, 0);
+  assert.equal(afterUnmerged?.sha256, baselineHash);
+  assert.equal(readFileSync(ignorePath, 'utf8'), localContent);
   assert.equal(
     auditProject(root).findings.some(
       (finding) =>
@@ -317,7 +324,14 @@ test('resolve keeps templateVersion when target content was never merged', (t) =
     true,
   );
 
-  applyUpgrade(planUpgrade(root));
+  const retry = planUpgrade(root);
+  assert.equal(retry.changes.find((change) => change.path === '.prettierignore')?.action, 'merge');
+  applyUpgrade(retry);
+  assert.equal(readFileSync(ignorePath, 'utf8'), localContent);
+  assert.equal(existsSync(`${ignorePath}.new`), true);
+
+  writeFileSync(ignorePath, readFileSync(`${ignorePath}.new`, 'utf8'));
+  applyResolve(planResolve(root));
   assert.equal(existsSync(`${ignorePath}.new`), false);
   assert.equal(
     readManifest(root).files.find((file) => file.path === '.prettierignore')?.templateVersion,

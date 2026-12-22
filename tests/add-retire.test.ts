@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { auditProject } from '../src/app/audit.ts';
 import { applyResolve, planResolve } from '../src/app/resolve.ts';
@@ -153,6 +161,79 @@ test('add activates newly introduced local hooks in a git repository', (t) => {
     '.githooks',
   );
   assert.equal(auditProject(root).summary.errors, 0);
+});
+
+test('add refuses a conflicting core.hooksPath left from init --no-hooks unless --no-hooks is passed', (t) => {
+  const root = makeTypeScriptProject(t);
+  execFileSync('git', ['init', '-q'], { cwd: root, stdio: 'ignore' });
+  execFileSync('git', ['config', 'core.hooksPath', '.husky'], { cwd: root, stdio: 'ignore' });
+  initializeProject(root, { constraints: ['ts/lint'], installHooks: false });
+
+  const beforeManifest = readFileSync(join(root, '.harness', 'manifest.json'), 'utf8');
+  assert.throws(
+    () => planAdd(root, { constraints: ['ts/format'] }),
+    (error: unknown) => hasErrorCode(error, 'hooks-conflict'),
+  );
+  assert.equal(readFileSync(join(root, '.harness', 'manifest.json'), 'utf8'), beforeManifest);
+  assert.equal(
+    execFileSync('git', ['config', '--get', 'core.hooksPath'], {
+      cwd: root,
+      encoding: 'utf8',
+    }).trim(),
+    '.husky',
+  );
+
+  const plan = planAdd(root, { constraints: ['ts/format'], installHooks: false });
+  applyAdd(plan, { installHooks: false });
+  assert.equal(
+    execFileSync('git', ['config', '--get', 'core.hooksPath'], {
+      cwd: root,
+      encoding: 'utf8',
+    }).trim(),
+    '.husky',
+  );
+});
+
+test('add aborts on a missing non-managed stage file without writing the manifest', (t) => {
+  const root = makeTypeScriptProject(t);
+  mkdirSync(join(root, '.github', 'workflows'), { recursive: true });
+  writeFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'name: custom\n');
+  initializeProject(root, { constraints: ['ts/lint'], adopt: true });
+
+  const ciPath = join(root, '.github', 'workflows', 'ci.yml');
+  unlinkSync(ciPath);
+  const beforeManifest = readFileSync(join(root, '.harness', 'manifest.json'), 'utf8');
+
+  assert.throws(
+    () => planAdd(root, { constraints: ['ts/coverage'] }),
+    (error: unknown) => hasErrorCode(error, 'add-conflict'),
+  );
+  assert.equal(readFileSync(join(root, '.harness', 'manifest.json'), 'utf8'), beforeManifest);
+  assert.equal(existsSync(ciPath), false);
+  assert.equal(existsSync(join(root, '.harness', 'fixtures', 'coverage-gate', 'good.ts')), false);
+});
+
+test('add --adopt records expected hook mode and preserves existing permissions', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { constraints: ['ts/typecheck'] });
+  mkdirSync(join(root, '.githooks'), { recursive: true });
+  const hookPath = join(root, '.githooks', 'pre-commit');
+  writeFileSync(hookPath, '#!/bin/sh\npnpm exec oxlint .\n');
+  chmodSync(hookPath, 0o755);
+
+  const plan = planAdd(root, { constraints: ['ts/lint'], adopt: true });
+  applyAdd(plan);
+
+  assert.equal(statSync(hookPath).mode & 0o777, 0o755);
+  const entry = readManifest(root).files.find((file) => file.path === '.githooks/pre-commit');
+  assert.equal(entry?.ownership, 'manual');
+  assert.equal(entry?.mode, 0o755);
+  assert.equal(
+    auditProject(root).findings.some(
+      (finding) => finding.code === 'file-mode-mismatch' && finding.path === entry?.path,
+    ),
+    false,
+  );
 });
 
 test('retire deletes only unmodified exclusive managed files, updates hooks/CI, and reports unused packages', (t) => {

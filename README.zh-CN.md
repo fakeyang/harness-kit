@@ -59,13 +59,17 @@ npx skills add fakeyang/harness-kit --list   # 安装前先预览可发现的技
 
 ### 前置条件：安装 CLI
 
-技能文件只是给 agent 看的操作说明，真正执行约束生成和检查还需要 `harness-kit` CLI（Node >=22.18）。**目前包尚未发布到 npm**（npm 上的包名当前还未注册）。在发布之前，可以先从仓库源码安装 CLI（`npm install -g .` 会执行 `prepack` 构建 `dist/` 并把 `harness-kit` 链接到全局 PATH）：
+技能文件只是给 agent 看的操作说明，真正执行约束生成和检查还需要 `harness-kit` CLI（Node >=22.18）。**目前包尚未发布到 npm**（npm 上的包名当前还未注册）。在发布之前，可以先从仓库源码安装 CLI：
 
 ```sh
 git clone https://github.com/fakeyang/harness-kit.git
 cd harness-kit
+pnpm install
+pnpm run build
 npm install -g .
 ```
+
+对本地目录执行 `npm install -g .` 时，npm 只会把源码目录软链到全局 `node_modules`，**不会执行 `prepack`**；如果事先没有 `dist/cli/main.js`，npm 连全局 `bin` 链接都不会生成。因此必须像上面一样先 `pnpm run build` 再全局安装，安装后也要保留源码目录不要移动或删除，并确认 npm 全局 bin 目录在 `PATH` 中。
 
 等发布到 npm 后，即可改用 `npm install -g harness-kit`（全局）或 `pnpm add -D harness-kit`（项目局部 `pnpm exec harness-kit`）。
 
@@ -89,10 +93,10 @@ pnpm run harness -- upgrade --root fixtures/ts-minimal
 在目标项目上按需定制约束：
 
 - `plan` / `init` 支持 `--constraints ts/lint,ts/typecheck`、`--exclude ts/coverage` 和 `--report ts/lint`（`report` 模式在 hook 中以 `|| true`、在 CI 中以 `continue-on-error: true` 非阻断运行）。显式选择子集时 `preset` 记为 `custom`。
-- 已存在同名冲突文件时，`init --adopt` 保持原文件内容不变、以 `manual` 所有权记录到 manifest，并由 `audit` 检查命令接线。对已初始化项目运行 `plan` 会按 manifest 显示已跟踪文件，而不是误报冲突。
-- `add --constraints a,b`（可选 `--report` / `--adopt` / `--no-hooks`）为已初始化项目补装约束；`retire --constraints a,b` 退役约束。两者默认 dry-run，`--apply` 才写入（可加 `--selftest`）。`add` 会重渲染 hook/CI 并给出 `missingPackages` 与 `installCommand`；`retire` 只删除退役约束独占且未改过的 `managed` 文件，共享文件、`seeded` 和本地改过的文件保留在磁盘并报告，`removedPackages` 仅供参考不会自动卸载依赖。
+- 已存在同名冲突文件时，`init --adopt` 保持原文件内容不变、以 `manual` 所有权记录到 manifest，并由 `audit` 检查命令接线（同时按模板 `mode` 检查 hook 可执行位，不修改原文件权限）。对已初始化项目运行 `plan` 会按 manifest 显示已跟踪文件，而不是误报冲突。
+- `add --constraints a,b`（可选 `--report` / `--adopt` / `--no-hooks`）为已初始化项目补装约束；`retire --constraints a,b` 退役约束。两者默认 dry-run，`--apply` 才写入（可加 `--selftest`）。`add` 会重渲染 hook/CI 并给出 `missingPackages` 与 `installCommand`；本地改过、归属为 `manual` 或磁盘缺失的非 `managed` stage 文件会在预检时报 `add-conflict`；已有非 `.githooks` 的 `core.hooksPath` 时未传 `--no-hooks` 会报 `hooks-conflict`，传了 `--no-hooks` 则绝不修改 `core.hooksPath`。`retire` 只删除退役约束独占且未改过的 `managed` 文件，共享文件、`seeded` 和本地改过的文件保留在磁盘并报告，`removedPackages` 仅供参考不会自动卸载依赖。
 - npm 项目的命令统一走 `npx --no-install`，缺包时直接失败而不会联网拉包执行；生成的 pnpm CI 会把 `pnpm/action-setup` 版本固定为 `package.json` 的 `packageManager` 版本（缺省回退 `10`）。
-- `upgrade` 会在 `notices` 中报告缺失文件和 `seeded`/`manual` 模板更新提示，绝不静默覆盖本地改过的 `managed` 文件；若 hook/CI 本地有改动只能生成 `.new` sidecar，相关命令更新会延迟写入 manifest。合并完 sidecar 后，先 dry-run 查看 `resolve`，再用 `resolve --apply` 写回哈希并清理 sidecar（`upgrade/add/retire --apply` 都可加 `--selftest` 自动跑自测，`selftest --constraints a,b` 可只跑指定约束的自测）。
+- `upgrade` 会在 `notices` 中报告缺失文件和 `seeded`/`manual` 模板更新提示，绝不静默覆盖本地改过的 `managed` 文件；若 hook/CI 本地有改动只能生成 `.new` sidecar，相关命令更新会延迟写入 manifest。合并完 sidecar 后，先 dry-run 查看 `resolve`，再用 `resolve --apply` 写回哈希并清理 sidecar（`upgrade/add/retire --apply` 都可加 `--selftest` 自动跑自测，`selftest --constraints a,b` 可只跑指定约束的自测）。若对未合并目标执行 `resolve`，只删 sidecar 并给出 warning，保留原基线哈希和旧 `templateVersion`，后续 `upgrade` 仍会走 `merge` 保护本地改动。
 
 详见 [docs/architecture.md](docs/architecture.md)、[docs/lifecycle.md](docs/lifecycle.md)、[docs/manifest.md](docs/manifest.md) 和 [docs/upgrade.md](docs/upgrade.md)。
 

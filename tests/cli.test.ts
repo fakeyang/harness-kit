@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inspectProject } from '../src/app/inspect.ts';
@@ -59,6 +59,33 @@ test('packed CLI installs offline and runs from node_modules/.bin', (t) => {
   const inspected = JSON.parse(inspectOutput) as ReturnType<typeof inspectProject>;
   assert.equal(inspected.project.name, 'temp-project');
   assert.equal(inspected.adapter?.id, 'typescript-node');
+});
+
+test('built local checkout installs globally into a prefix and exposes harness-kit', (t) => {
+  execFileSync('npm', ['run', 'build', '--silent'], { cwd: PROJECT_ROOT, stdio: 'ignore' });
+
+  const base = mkdtempSync(join(tmpdir(), 'harness-kit-global-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const checkout = join(base, 'checkout');
+  const prefix = join(base, 'prefix');
+  mkdirSync(checkout, { recursive: true });
+  for (const entry of ['package.json', 'dist', 'skills']) {
+    cpSync(join(PROJECT_ROOT, entry), join(checkout, entry), { recursive: true });
+  }
+
+  execFileSync(
+    'npm',
+    ['install', '-g', '--offline', '--no-audit', '--no-fund', '--prefix', prefix, checkout],
+    { cwd: checkout, stdio: 'pipe' },
+  );
+
+  const bin = join(prefix, 'bin', process.platform === 'win32' ? 'harness-kit.cmd' : 'harness-kit');
+  assert.equal(existsSync(bin), true);
+  const output = execFileSync(bin, ['--version'], {
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+  }).trim();
+  assert.equal(output, `${TOOL_NAME} ${TOOL_VERSION}`);
 });
 
 test('CLI parses selection, adopt, and upgrade selftest flags with validation', (t) => {

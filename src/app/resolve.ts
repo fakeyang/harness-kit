@@ -85,15 +85,17 @@ export function planResolve(root: string, options: ResolveOptions = {}): Resolve
     const template = adapter.template(file.templateId);
     const sidecarHash = sha256(readTextFile(root, sidecarPath));
     const targetHash = sha256(readTextFile(root, file.path));
+    let resolvedSha = file.sha256;
     let templateVersion = file.templateVersion;
 
     const targetMtime = statSync(join(root, file.path)).mtimeMs;
     const sidecarMtime = statSync(join(root, sidecarPath)).mtimeMs;
     if (targetHash === sidecarHash || targetMtime >= sidecarMtime) {
+      resolvedSha = targetHash;
       templateVersion = template?.version ?? file.templateVersion;
     } else {
       warnings.push(
-        `${file.path} appears unchanged since ${sidecarPath} was written (or differs from it with an older timestamp); keeping template version ${file.templateVersion}. Re-run upgrade if you still want the template changes.`,
+        `${file.path} appears unchanged since ${sidecarPath} was written (or differs from it with an older timestamp); keeping recorded baseline hash and template version ${file.templateVersion}. Local content is left untouched and a future upgrade will still merge rather than overwrite it.`,
       );
     }
 
@@ -105,7 +107,7 @@ export function planResolve(root: string, options: ResolveOptions = {}): Resolve
       expectedHash: sidecarHash,
       reason: `Remove resolved merge sidecar ${sidecarPath}`,
     });
-    resolvedByPath.set(file.path, { sha256: targetHash, templateVersion });
+    resolvedByPath.set(file.path, { sha256: resolvedSha, templateVersion });
   }
 
   const updatedFiles: ManifestFile[] = manifest.files.map((file) => {

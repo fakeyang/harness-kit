@@ -105,6 +105,7 @@ export function initializeProject(root: string, options: InitOptions = {}): Init
         templateVersion: template.version,
         ownership: 'manual',
         sha256: sha256(readTextFile(root, file.path)),
+        ...(file.mode === undefined ? {} : { mode: file.mode }),
       });
       continue;
     }
