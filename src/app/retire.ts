@@ -20,7 +20,7 @@ import {
   hasLocalHookFiles,
   renderContext,
 } from './helpers.ts';
-import { stageFile } from './wiring.ts';
+import { stageFile } from '../core/stages.ts';
 
 export interface RetireOptions {
   constraints: string[];

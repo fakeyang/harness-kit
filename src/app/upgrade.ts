@@ -15,7 +15,8 @@ import type {
   UpgradeSuggestion,
 } from '../core/types.ts';
 import { adapterFor, manifestConstraint, renderContext } from './helpers.ts';
-import { hasActiveWiring, stageFile } from './wiring.ts';
+import { stageFile } from '../core/stages.ts';
+import { hasActiveWiring } from './wiring.ts';
 
 interface FileDisposition {
   action: 'update' | 'merge';

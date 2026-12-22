@@ -19,41 +19,38 @@ The generated checks use native project tools. The tool is involved only when co
 skill / (later) DSH plugin
             |
             v
-        CLI commands
+    CLI (src/cli)
             |
             v
-   application use cases
-   inspect, plan, init, add, retire, selftest, audit, upgrade, resolve
-            |
-            v
-       core domain
-   project, constraint, manifest, change plan, audit report
-            |
-            v
- adapters: filesystem, command runner, TypeScript, (later) Python
+application use cases (src/app)
+  |                        |
+  v                        v
+core (src/core)      stack adapters (src/adapters)
+  ^                        |
+  |________________________|
+  (adapters depend on core types/helpers; core never imports adapters or app)
 ```
 
-The CLI is a thin argument parser. It does not contain template logic, manifest rules, or file-writing policy.
+The CLI is a thin argument parser plus human/JSON output formatting. It does not contain template logic, manifest rules, or file-writing policy.
 
-The application layer coordinates use cases. It never writes files directly; it produces a `ChangeSet` and delegates application of that change set to the core.
+The application layer coordinates use cases and selects the stack adapter (`adapterFor` in `src/app/helpers.ts`). It never writes project files directly; it produces a `ChangeSet` and delegates application of that change set to the core.
 
-The core layer owns:
+The core layer (`src/core/`) owns stack-agnostic domain rules and IO primitives:
 
-- manifests and their versions;
-- constraint metadata;
-- ownership (`managed`, `seeded`, `manual`);
-- file hashes;
-- change plans and preconditions;
-- audit findings;
-- selftest results.
+- project fact detection (`project.ts` probes the filesystem for `ProjectFacts`: stack label, package manager, existing CI/config files);
+- manifests and their versions (`manifest.ts`), constraint metadata (`types.ts`), and the shared stage-to-file mapping (`stages.ts` `stageFile`, the single definition used by both adapters and application code);
+- ownership (`managed`, `seeded`, `manual`), file hashes, and path containment;
+- change plans, preconditions, and preflight/apply (`change-set.ts`), backed by atomic file writes (`files.ts`) and the argument-array command runner (`commands.ts`);
+- audit findings and selftest results.
 
-Adapters own language-specific knowledge. Each constraint declares the files and packages it needs so subset selection (`constraints` / `exclude` / `report`) filters constraints, files, hooks/CI stages, and `requiredPackages` consistently:
+Adapters (`src/adapters/`) own language- and stack-specific knowledge. Each constraint declares the files and packages it needs so subset selection (`constraints` / `exclude` / `report`) filters constraints, files, hooks/CI stages, and `requiredPackages` consistently. Adapters decide:
 
-- project detection;
-- native tool names and commands;
-- template rendering;
+- native tool names, commands, and package specs;
+- template rendering and file templates;
 - fixture paths and selftest command arguments;
-- which constraints are available for a stack.
+- which constraints and stages belong to a constraint;
+
+while stage identifiers map to on-disk paths through core `stageFile` so adapters and `audit`/`upgrade` never disagree on stage file locations.
 
 ## Plan and apply
 
