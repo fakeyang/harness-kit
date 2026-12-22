@@ -6,3 +6,4 @@ fixtures/**/node_modules/
 fixtures/**/dist/
 fixtures/**/coverage/
 *.tsbuildinfo
+.pnpm-store/

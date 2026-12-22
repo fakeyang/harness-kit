@@ -15,8 +15,7 @@
     "**/dist/**",
     "**/coverage/**",
     "**/fixtures/**",
-    "**/.harness/**",
-    "**/.pnpm-store/**"
+    "**/.harness/**"
   ],
   "overrides": [
     {
