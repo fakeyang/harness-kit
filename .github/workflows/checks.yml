@@ -12,16 +12,14 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      # actions/checkout initializes a fresh SHA-1 repository by default; this remote uses SHA-256.
-      - name: Initialize repositories as SHA-256
-        run: git config --global init.defaultObjectFormat sha256
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ github.ref }}
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12.6.0
-      - uses: actions/setup-node@v4
+          run_install: false
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: pnpm
@@ -32,16 +30,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      # actions/checkout initializes a fresh SHA-1 repository by default; this remote uses SHA-256.
-      - name: Initialize repositories as SHA-256
-        run: git config --global init.defaultObjectFormat sha256
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ github.ref }}
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12.6.0
-      - uses: actions/setup-node@v4
+          run_install: false
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: pnpm
