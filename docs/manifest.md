@@ -25,9 +25,9 @@ The target project owns `.harness/manifest.json`. It is committed with the proje
 - `schemaVersion`: the manifest schema version, independent of the generator version.
 - `generator`: the tool name and the version that last wrote the manifest.
 - `project`: the detected stack, package manager, and project name.
-- `preset`: the selected profile.
+- `preset`: the selected profile (`minimal` by default, or `custom` when a subset was selected via `--constraints` / `--exclude`).
 - `constraints`: the selected constraints, including stage, mode, check command, and selftest spec.
-- `files`: every generated or seeded file, including template provenance, ownership, mode, and hash.
+- `files`: every generated, seeded, or adopted (`--adopt`) file, including template provenance, ownership, optional mode, and hash.
 - `hooks`: the hook directory and whether it was activated in the local Git configuration.
 
 ## File ownership

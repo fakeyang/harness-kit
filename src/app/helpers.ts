@@ -5,6 +5,7 @@ import type {
   ManifestConstraint,
   PackageManagerName,
   ProjectFacts,
+  SelectionOptions,
   StackAdapter,
 } from '../core/types.ts';
 import { typescriptAdapter } from '../adapters/typescript/adapter.ts';
@@ -42,8 +43,8 @@ export function installCommand(packageManager: PackageManagerName, packages: str
   }
 }
 
-export function planFor(facts: ProjectFacts): AdapterPlan {
-  return adapterFor(facts).buildPlan(facts);
+export function planFor(facts: ProjectFacts, selection?: SelectionOptions): AdapterPlan {
+  return adapterFor(facts).buildPlan(facts, selection);
 }
 
 export function manifestConstraint(constraint: ConstraintDefinition): ManifestConstraint {

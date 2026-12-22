@@ -1,18 +1,23 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  unlinkSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test, { type TestContext } from 'node:test';
 import { auditProject } from '../src/app/audit.ts';
+import { commandToText } from '../src/core/commands.ts';
+import { applyResolve, planResolve } from '../src/app/resolve.ts';
 import { initializeProject } from '../src/app/init.ts';
 import { inspectProject } from '../src/app/inspect.ts';
 import { buildProjectPlan } from '../src/app/plan.ts';
@@ -24,6 +29,9 @@ import { sha256 } from '../src/core/hash.ts';
 import { readManifest, validateManifest } from '../src/core/manifest.ts';
 import { typescriptAdapter } from '../src/adapters/typescript/adapter.ts';
 import type { PlannedChange, SelftestSpec } from '../src/core/types.ts';
+import { TOOL_NAME, TOOL_VERSION } from '../src/core/types.ts';
+
+const PROJECT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 const REQUIRED_PACKAGES = [
   'oxlint',
@@ -605,4 +613,421 @@ test('audit rejects commented, echoed, and neutralized command wiring', t => {
       variant.name,
     );
   }
+});
+
+test('selftest matches negativeMustContain in full output beyond the display excerpt', t => {
+  const root = makeTypeScriptProject(t);
+  mkdirSync(join(root, '.harness'), { recursive: true });
+  writeFileSync(
+    join(root, 'check-long.mjs'),
+    [
+      "if (process.argv[2] === 'bad') {",
+      "  process.stdout.write('x'.repeat(5000) + '\\n');",
+      "  console.error('expected-finding-at-tail');",
+      '  process.exit(1);',
+      '}',
+      'process.exit(0);',
+      '',
+    ].join('\n'),
+  );
+
+  const manifest = validateManifest({
+    schemaVersion: 1,
+    generator: { name: 'harness-kit', version: '0.1.0' },
+    project: { name: 'temp-project', stack: 'typescript-node', packageManager: 'pnpm' },
+    preset: 'minimal',
+    constraints: [{
+      id: 'test/long-output',
+      title: 'Long output fixture check',
+      category: 'style',
+      stages: ['pre-commit'],
+      mode: 'enforce',
+      checkCommand: ['node', 'check-long.mjs'],
+      remediation: 'Fix the fixture.',
+      selftest: {
+        mode: 'fixture',
+        command: ['node', 'check-long.mjs'],
+        positiveArgs: ['good'],
+        negativeArgs: ['bad'],
+        negativeMustContain: 'expected-finding-at-tail',
+      },
+    }],
+    files: [],
+  });
+  writeFileSync(join(root, '.harness', 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
+  const results = runSelftests(root);
+  assert.equal(results.length, 1);
+  assert.equal(results[0]?.passed, true);
+  const negativeOutput = results[0]?.checks[1]?.output ?? '';
+  assert.equal(negativeOutput.length < 4_100, true);
+  assert.equal(negativeOutput.endsWith('…'), true);
+});
+
+test('packed CLI installs offline and runs from node_modules/.bin', t => {
+  const packDir = mkdtempSync(join(tmpdir(), 'harness-kit-pack-'));
+  const consumer = mkdtempSync(join(tmpdir(), 'harness-kit-consumer-'));
+  t.after(() => {
+    rmSync(packDir, { recursive: true, force: true });
+    rmSync(consumer, { recursive: true, force: true });
+  });
+
+  const packStdout = execFileSync(
+    'npm',
+    ['pack', '--pack-destination', packDir, '--silent'],
+    { cwd: PROJECT_ROOT, encoding: 'utf8' },
+  ).trim();
+  const tarballName = packStdout.split('\n').filter(Boolean).at(-1);
+  assert.ok(tarballName);
+
+  execFileSync('npm', ['init', '-y'], { cwd: consumer, stdio: 'ignore' });
+  execFileSync(
+    'npm',
+    ['install', '--offline', '--no-audit', '--no-fund', join(packDir, tarballName)],
+    { cwd: consumer, stdio: 'pipe' },
+  );
+
+  const bin = join(
+    consumer,
+    'node_modules',
+    '.bin',
+    process.platform === 'win32' ? 'harness-kit.cmd' : 'harness-kit',
+  );
+  assert.equal(existsSync(bin), true);
+
+  const versionOutput = execFileSync(bin, ['--version'], {
+    cwd: consumer,
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+  }).trim();
+  assert.equal(versionOutput, `${TOOL_NAME} ${TOOL_VERSION}`);
+
+  const target = makeTypeScriptProject(t);
+  const inspectOutput = execFileSync(bin, ['inspect', '--root', target, '--json'], {
+    cwd: consumer,
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+  });
+  const inspected = JSON.parse(inspectOutput) as ReturnType<typeof inspectProject>;
+  assert.equal(inspected.project.name, 'temp-project');
+  assert.equal(inspected.adapter?.id, 'typescript-node');
+});
+
+test('constraint selection limits files, stages, packages, and reports preset', t => {
+  const root = makeTypeScriptProject(t);
+  const { projectPlan } = buildProjectPlan(root, { constraints: ['ts/typecheck'] });
+
+  assert.deepEqual(projectPlan.constraints.map(constraint => constraint.id), ['ts/typecheck']);
+  assert.equal(projectPlan.preset, 'custom');
+  assert.deepEqual(projectPlan.requiredPackages, ['typescript@^6.0.3', '@types/node']);
+  const paths = projectPlan.files.map(file => file.path);
+  assert.equal(paths.includes('tsconfig.json'), true);
+  assert.equal(paths.includes('.githooks/pre-push'), true);
+  assert.equal(paths.includes('.github/workflows/ci.yml'), true);
+  assert.equal(paths.includes('.githooks/pre-commit'), false);
+  assert.equal(paths.includes('.oxlintrc.json'), false);
+
+  const result = initializeProject(root, { constraints: ['ts/typecheck'] });
+  assert.deepEqual(result.constraints, ['ts/typecheck']);
+  assert.equal(existsSync(join(root, '.githooks', 'pre-commit')), false);
+  assert.equal(existsSync(join(root, '.oxlintrc.json')), false);
+
+  const prePush = readFileSync(join(root, '.githooks', 'pre-push'), 'utf8');
+  const ciContent = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.equal(prePush.includes('tsc --noEmit'), true);
+  assert.equal(prePush.includes('vitest'), false);
+  assert.equal(ciContent.includes('tsc --noEmit'), true);
+  assert.equal(ciContent.includes('oxlint'), false);
+  assert.equal(ciContent.includes('branches: [main]'), false);
+
+  const report = auditProject(root);
+  assert.equal(report.summary.errors, 0);
+  assert.equal(report.summary.warnings, 0);
+
+  const root2 = makeTypeScriptProject(t);
+  assert.throws(
+    () => buildProjectPlan(root2, { constraints: ['ts/unknown'] }),
+    (error: unknown) => hasErrorCode(error, 'unknown-constraint'),
+  );
+  assert.throws(
+    () => buildProjectPlan(root2, { constraints: ['ts/lint'], exclude: ['ts/lint'] }),
+    (error: unknown) => hasErrorCode(error, 'constraint-selection-empty'),
+  );
+  assert.throws(
+    () => buildProjectPlan(root2, { constraints: ['ts/lint'], report: ['ts/typecheck'] }),
+    (error: unknown) => hasErrorCode(error, 'invalid-report-constraint'),
+  );
+});
+
+test('report mode renders non-blocking wiring and audit enforces mode semantics', t => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, {
+    constraints: ['ts/lint', 'ts/typecheck'],
+    report: ['ts/lint'],
+  });
+
+  const manifest = readManifest(root);
+  assert.equal(manifest.constraints.find(c => c.id === 'ts/lint')?.mode, 'report');
+  assert.equal(manifest.constraints.find(c => c.id === 'ts/typecheck')?.mode, 'enforce');
+
+  const hookPath = join(root, '.githooks', 'pre-commit');
+  const ciPath = join(root, '.github', 'workflows', 'ci.yml');
+  const hookOriginal = readFileSync(hookPath, 'utf8');
+  const ciOriginal = readFileSync(ciPath, 'utf8');
+  assert.equal(hookOriginal.includes('pnpm exec oxlint . || true'), true);
+  assert.equal(ciOriginal.includes('      - run: pnpm exec oxlint .\n        continue-on-error: true'), true);
+  assert.equal(auditProject(root).summary.errors, 0);
+
+  writeFileSync(hookPath, hookOriginal.replace('pnpm exec oxlint . || true', 'pnpm exec oxlint .'));
+  let report = auditProject(root);
+  assert.equal(
+    report.findings.some(f => f.code === 'wiring-not-found' && f.constraintId === 'ts/lint'),
+    true,
+  );
+
+  writeFileSync(hookPath, hookOriginal);
+  writeFileSync(ciPath, ciOriginal.replace('        continue-on-error: true\n', ''));
+  report = auditProject(root);
+  assert.equal(
+    report.findings.some(f => f.code === 'wiring-not-found' && f.constraintId === 'ts/lint'),
+    true,
+  );
+
+  writeFileSync(
+    ciPath,
+    ciOriginal.replace('      - run: pnpm exec tsc --noEmit\n', '      - run: pnpm exec tsc --noEmit\n        continue-on-error: true\n'),
+  );
+  report = auditProject(root);
+  assert.equal(
+    report.findings.some(f => f.code === 'wiring-not-found' && f.constraintId === 'ts/typecheck'),
+    true,
+  );
+});
+
+test('init --adopt preserves conflicting files as manual and plan respects manifest', t => {
+  const root = makeTypeScriptProject(t);
+  const customPrettier = '{"singleQuote": false}\n';
+  writeFileSync(join(root, '.prettierrc.json'), customPrettier);
+
+  assert.throws(
+    () => initializeProject(root),
+    (error: unknown) => hasErrorCode(error, 'init-conflict'),
+  );
+
+  const result = initializeProject(root, { adopt: true });
+  assert.deepEqual(result.adopted, ['.prettierrc.json']);
+  assert.equal(result.files.includes('.prettierrc.json'), false);
+  assert.equal(readFileSync(join(root, '.prettierrc.json'), 'utf8'), customPrettier);
+
+  const manifest = readManifest(root);
+  const adoptedEntry = manifest.files.find(file => file.path === '.prettierrc.json');
+  assert.equal(adoptedEntry?.ownership, 'manual');
+  assert.equal(adoptedEntry?.sha256, sha256(customPrettier));
+  assert.equal(auditProject(root).summary.errors, 0);
+  assert.equal(auditProject(root).summary.warnings, 0);
+
+  const afterPlan = buildProjectPlan(root).projectPlan;
+  assert.equal(afterPlan.initialized, true);
+  assert.equal(afterPlan.conflicts.length, 0);
+  assert.equal(afterPlan.files.every(file => file.action === 'skip' && file.tracked), true);
+  assert.equal(
+    afterPlan.files.find(file => file.path === '.prettierrc.json')?.ownership,
+    'manual',
+  );
+
+  writeFileSync(join(root, '.prettierrc.json'), '{"singleQuote": true}\n');
+  const modified = auditProject(root).findings.find(
+    f => f.code === 'file-modified' && f.path === '.prettierrc.json',
+  );
+  assert.equal(modified?.severity, 'info');
+});
+
+test('audit detects lost executable bits on generated hooks', t => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root);
+  chmodSync(join(root, '.githooks', 'pre-commit'), 0o644);
+
+  const report = auditProject(root);
+  assert.equal(
+    report.findings.some(f => f.code === 'file-mode-mismatch' && f.path === '.githooks/pre-commit'),
+    true,
+  );
+});
+
+test('upgrade writes manifest-only updates and reports missing and notify-only files', t => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root);
+
+  const metaManifest = readManifest(root);
+  metaManifest.generator.version = '0.0.0';
+  writeFileSync(join(root, '.harness', 'manifest.json'), `${JSON.stringify(metaManifest, null, 2)}\n`);
+
+  const metaPlan = planUpgrade(root);
+  assert.equal(metaPlan.changes.length, 0);
+  assert.equal(metaPlan.manifest?.generator.version, TOOL_VERSION);
+  applyUpgrade(metaPlan);
+  assert.equal(readManifest(root).generator.version, TOOL_VERSION);
+
+  const noticeRoot = makeTypeScriptProject(t);
+  initializeProject(noticeRoot);
+  const noticeManifest = readManifest(noticeRoot);
+  const tsconfig = noticeManifest.files.find(file => file.path === 'tsconfig.json');
+  assert.ok(tsconfig);
+  tsconfig.templateVersion = 0;
+  writeFileSync(join(noticeRoot, '.harness', 'manifest.json'), `${JSON.stringify(noticeManifest, null, 2)}\n`);
+  unlinkSync(join(noticeRoot, '.prettierrc.json'));
+
+  const noticePlan = planUpgrade(noticeRoot);
+  assert.equal(noticePlan.changes.some(change => change.path === 'tsconfig.json'), false);
+  assert.equal(noticePlan.changes.some(change => change.path === '.prettierrc.json'), false);
+  assert.equal(
+    noticePlan.notices.some(notice => notice.kind === 'notify-only' && notice.path === 'tsconfig.json'),
+    true,
+  );
+  assert.equal(
+    noticePlan.notices.some(notice => notice.kind === 'missing-file' && notice.path === '.prettierrc.json'),
+    true,
+  );
+
+  applyUpgrade(noticePlan);
+  assert.equal(existsSync(join(noticeRoot, '.prettierrc.json')), false);
+});
+
+test('upgrade defers catalog command changes that cannot be safely wired', t => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root);
+
+  const manifest = readManifest(root);
+  const lintConstraint = manifest.constraints.find(c => c.id === 'ts/lint');
+  assert.ok(lintConstraint);
+  lintConstraint.checkCommand = ['pnpm', 'exec', 'oxlint', '--quiet', '.'];
+
+  const hookPath = join(root, '.githooks', 'pre-commit');
+  const hookContent = readFileSync(hookPath, 'utf8').replace('pnpm exec oxlint .', 'pnpm exec oxlint --quiet .');
+  writeFileSync(hookPath, hookContent);
+  const hookEntry = manifest.files.find(file => file.path === '.githooks/pre-commit');
+  assert.ok(hookEntry);
+  hookEntry.sha256 = sha256(hookContent);
+
+  const ciPath = join(root, '.github', 'workflows', 'ci.yml');
+  writeFileSync(ciPath, readFileSync(ciPath, 'utf8').replace('pnpm exec oxlint .', 'pnpm exec oxlint --quiet .'));
+  const ciEntry = manifest.files.find(file => file.path === '.github/workflows/ci.yml');
+  assert.ok(ciEntry);
+  ciEntry.templateVersion = 0;
+
+  writeFileSync(join(root, '.harness', 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
+  const plan = planUpgrade(root);
+  assert.equal(
+    plan.changes.find(change => change.path === '.github/workflows/ci.yml')?.action,
+    'merge',
+  );
+  assert.equal(
+    plan.notices.some(notice => notice.kind === 'constraint-update-deferred' && notice.constraintId === 'ts/lint'),
+    true,
+  );
+  assert.deepEqual(
+    plan.manifest?.constraints.find(c => c.id === 'ts/lint')?.checkCommand,
+    ['pnpm', 'exec', 'oxlint', '--quiet', '.'],
+  );
+
+  applyUpgrade(plan);
+  const audit = auditProject(root);
+  assert.equal(audit.findings.some(f => f.code === 'wiring-not-found'), false);
+  assert.equal(audit.summary.errors, 0);
+});
+
+test('resolve closes the merge loop and cleans up sidecars atomically', t => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root);
+
+  writeFileSync(join(root, '.prettierrc.json'), 'locally modified\n');
+  const manifest = readManifest(root);
+  const prettier = manifest.files.find(file => file.path === '.prettierrc.json');
+  assert.ok(prettier);
+  prettier.templateVersion = 0;
+  writeFileSync(join(root, '.harness', 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
+  applyUpgrade(planUpgrade(root));
+  assert.equal(existsSync(join(root, '.prettierrc.json.new')), true);
+  const midAudit = auditProject(root);
+  assert.equal(midAudit.findings.some(f => f.code === 'merge-pending' && f.path === '.prettierrc.json'), true);
+  assert.equal(readManifest(root).files.find(f => f.path === '.prettierrc.json')?.templateVersion, 0);
+
+  const mergedContent = '{"semi": false, "singleQuote": true}\n';
+  writeFileSync(join(root, '.prettierrc.json'), mergedContent);
+
+  const dryRun = planResolve(root);
+  assert.equal(dryRun.targets.length, 1);
+  assert.equal(existsSync(join(root, '.prettierrc.json.new')), true);
+
+  const applied = applyResolve(dryRun);
+  assert.equal(existsSync(join(root, '.prettierrc.json.new')), false);
+  assert.equal(readFileSync(join(root, '.prettierrc.json'), 'utf8'), mergedContent);
+
+  const after = readManifest(root).files.find(f => f.path === '.prettierrc.json');
+  assert.equal(after?.sha256, sha256(mergedContent));
+  assert.equal(after?.templateVersion, 1);
+  assert.equal(applied.audit.summary.errors, 0);
+  assert.equal(applied.audit.summary.warnings, 0);
+
+  assert.throws(
+    () => planResolve(root, { paths: ['.prettierrc.json'] }),
+    (error: unknown) => hasErrorCode(error, 'resolve-invalid'),
+  );
+  assert.throws(
+    () => planResolve(root, { paths: ['unknown.txt'] }),
+    (error: unknown) => hasErrorCode(error, 'resolve-invalid'),
+  );
+
+  const emptyPlan = planResolve(root);
+  const beforeHash = readFileSync(join(root, '.harness', 'manifest.json'), 'utf8');
+  applyResolve(emptyPlan);
+  assert.equal(readFileSync(join(root, '.harness', 'manifest.json'), 'utf8'), beforeHash);
+});
+
+test('commandToText quotes shell-special arguments and leaves plain commands unchanged', () => {
+  assert.equal(commandToText(['pnpm', 'exec', 'oxlint', '.']), 'pnpm exec oxlint .');
+  assert.equal(
+    commandToText(['node', 'check my file.mjs', "it's"]),
+    "node 'check my file.mjs' 'it'\\''s'",
+  );
+});
+
+test('CLI parses selection, adopt, and upgrade selftest flags with validation', t => {
+  const cli = join(PROJECT_ROOT, 'src', 'cli', 'main.ts');
+  const root = makeTypeScriptProject(t);
+  const env = { ...process.env, NO_COLOR: '1' };
+
+  const planOut = execFileSync(
+    process.execPath,
+    [cli, 'plan', '--root', root, '--constraints', 'ts/lint,ts/typecheck', '--report=ts/lint', '--json'],
+    { encoding: 'utf8', env },
+  );
+  const planJson = JSON.parse(planOut) as { preset: string; constraints: Array<{ id: string; mode: string }> };
+  assert.equal(planJson.preset, 'custom');
+  assert.deepEqual(planJson.constraints.map(c => `${c.id}:${c.mode}`), ['ts/lint:report', 'ts/typecheck:enforce']);
+
+  execFileSync(process.execPath, [cli, 'init', '--root', root, '--constraints', 'ts/typecheck', '--no-hooks'], {
+    encoding: 'utf8',
+    env,
+  });
+  assert.equal(readManifest(root).constraints.length, 1);
+
+  assert.throws(
+    () => execFileSync(process.execPath, [cli, 'upgrade', '--root', root, '--selftest'], {
+      encoding: 'utf8',
+      env,
+      stdio: 'pipe',
+    }),
+    (error: unknown) => String((error as { stderr?: string }).stderr ?? '').includes('--selftest requires --apply'),
+  );
+  assert.throws(
+    () => execFileSync(process.execPath, [cli, 'plan', '--root', root, '--adopt'], {
+      encoding: 'utf8',
+      env,
+      stdio: 'pipe',
+    }),
+    (error: unknown) => String((error as { stderr?: string }).stderr ?? '').includes('only valid with init'),
+  );
 });

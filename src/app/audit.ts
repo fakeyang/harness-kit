@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { commandToText, runCommand } from '../core/commands.ts';
 import { fileExists, readTextFile } from '../core/files.ts';
@@ -9,16 +9,10 @@ import type {
   AuditFinding,
   AuditReport,
   AuditSeverity,
-  ConstraintStage,
   ProjectManifest,
 } from '../core/types.ts';
 import { adapterFor } from './helpers.ts';
-
-function stageFile(stage: ConstraintStage): string {
-  if (stage === 'pre-commit') return '.githooks/pre-commit';
-  if (stage === 'pre-push') return '.githooks/pre-push';
-  return '.github/workflows/ci.yml';
-}
+import { hasActiveWiring, stageFile } from './wiring.ts';
 
 function addFinding(
   findings: AuditFinding[],
@@ -33,60 +27,6 @@ function addFinding(
 function packageName(spec: string): string {
   const separator = spec.lastIndexOf('@');
   return separator > 0 ? spec.slice(0, separator) : spec;
-}
-
-function withoutTrailingComment(line: string): string {
-  return line.replace(/\s+#.*$/, '').trim();
-}
-
-function hasShellContinuation(line: string): boolean {
-  let backslashes = 0;
-  for (let index = line.length - 1; index >= 0 && line[index] === '\\'; index -= 1) {
-    backslashes += 1;
-  }
-  return backslashes % 2 === 1;
-}
-
-function indentation(line: string): number {
-  return line.length - line.trimStart().length;
-}
-
-function hasActiveWiring(content: string, expected: string, stage: ConstraintStage): boolean {
-  let shellContinuation = false;
-  let blockScalarIndent: number | undefined;
-
-  for (const line of content.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    const currentIndent = indentation(line);
-
-    if (blockScalarIndent !== undefined) {
-      if (trimmed.length === 0 || currentIndent > blockScalarIndent) continue;
-      blockScalarIndent = undefined;
-    }
-
-    if (stage !== 'ci') {
-      if (shellContinuation) {
-        shellContinuation = hasShellContinuation(line);
-        continue;
-      }
-      if (trimmed.length === 0 || trimmed.startsWith('#')) continue;
-
-      shellContinuation = hasShellContinuation(line);
-      if (withoutTrailingComment(trimmed) === expected) return true;
-      continue;
-    }
-
-    if (trimmed.length === 0 || trimmed.startsWith('#')) continue;
-    if (/^(?:-\s+)?run:\s*[|>](?:[+-][1-9]?|[1-9][+-]?)?\s*(?:#.*)?$/.test(trimmed)) {
-      blockScalarIndent = currentIndent;
-      continue;
-    }
-
-    const runStep = trimmed.match(/^(?:-\s+)?run:\s*(.*)$/);
-    if (runStep?.[1] !== undefined && withoutTrailingComment(runStep[1]) === expected) return true;
-  }
-
-  return false;
 }
 
 function checkWiring(root: string, manifest: ProjectManifest, findings: AuditFinding[]): void {
@@ -107,7 +47,7 @@ function checkWiring(root: string, manifest: ProjectManifest, findings: AuditFin
       }
 
       const content = readTextFile(root, file);
-      if (!hasActiveWiring(content, expected, stage)) {
+      if (!hasActiveWiring(content, expected, stage, constraint.mode)) {
         addFinding(
           findings,
           'error',
@@ -188,6 +128,18 @@ function checkFiles(
       continue;
     }
 
+    const stats = statSync(join(root, file.path));
+    if (!stats.isFile()) {
+      addFinding(
+        findings,
+        'error',
+        'file-not-regular',
+        `Expected a regular file at ${file.path}.`,
+        { path: file.path },
+      );
+      continue;
+    }
+
     const currentHash = sha256(readTextFile(root, file.path));
     if (currentHash !== file.sha256) {
       addFinding(
@@ -195,6 +147,26 @@ function checkFiles(
         file.ownership === 'managed' ? 'warning' : 'info',
         'file-modified',
         `${file.ownership} file differs from the recorded hash: ${file.path}.`,
+        { path: file.path },
+      );
+    }
+
+    if (file.mode !== undefined && (stats.mode & 0o111) !== (file.mode & 0o111)) {
+      addFinding(
+        findings,
+        'warning',
+        'file-mode-mismatch',
+        `${file.path} permissions differ from the recorded mode (expected executable bits ${(file.mode & 0o111).toString(8)}, found ${(stats.mode & 0o111).toString(8)}).`,
+        { path: file.path },
+      );
+    }
+
+    if (fileExists(root, `${file.path}.new`)) {
+      addFinding(
+        findings,
+        'warning',
+        'merge-pending',
+        `Merge sidecar ${file.path}.new has not been resolved. Review and merge it, then run resolve --apply.`,
         { path: file.path },
       );
     }
@@ -235,7 +207,9 @@ function checkRequiredPackages(
     stack: manifest.project.stack,
     packageManager: manifest.project.packageManager ?? facts.packageManager,
   };
-  const plan = adapter.buildPlan(compatibleFacts);
+  const plan = adapter.buildPlan(compatibleFacts, {
+    constraints: manifest.constraints.map(constraint => constraint.id),
+  });
   const packageJsonPath = join(root, 'package.json');
 
   if (!existsSync(packageJsonPath)) {
@@ -275,6 +249,11 @@ function checkHooks(
   manifest: ProjectManifest,
   findings: AuditFinding[],
 ): void {
+  const hasLocalHooks = manifest.files.some(
+    file => file.path === '.githooks/pre-commit' || file.path === '.githooks/pre-push',
+  );
+  if (!hasLocalHooks) return;
+
   if (manifest.hooks === undefined) {
     addFinding(findings, 'info', 'hooks-undeclared', 'The manifest does not declare Git hooks.');
     return;

@@ -32,6 +32,11 @@ export function runCommand(root: string, command: string[], options: { timeoutMs
   };
 }
 
+function quoteShellArg(arg: string): string {
+  if (arg.length > 0 && /^[A-Za-z0-9_@%+=:,./-]+$/.test(arg)) return arg;
+  return `'${arg.replace(/'/g, `'\\''`)}'`;
+}
+
 export function commandToText(command: string[]): string {
-  return command.join(' ');
+  return command.map(quoteShellArg).join(' ');
 }

@@ -1,4 +1,6 @@
+import { commandToText } from '../../core/commands.ts';
 import type {
+  ConstraintStage,
   PackageManagerName,
   RenderContext,
   TemplateDefinition,
@@ -25,9 +27,7 @@ export function executableCommand(
   return packageCommand(packageManager, binary, ...args);
 }
 
-function shellCommand(packageManager: PackageManagerName, binary: string, ...args: string[]): string {
-  return packageCommand(packageManager, binary, ...args).join(' ');
-}
+
 
 const OXLINT = `{
   "$schema": "./node_modules/oxlint/configuration_schema.json",
@@ -312,52 +312,74 @@ ${coverageBlock}    },
 `;
 }
 
-function hookCommand(packageManager: PackageManagerName): {
-  lint: string;
-  format: string;
-  typecheck: string;
-  test: string;
-  custom: string;
-} {
-  return {
-    lint: shellCommand(packageManager, 'oxlint', '.'),
-    format: shellCommand(packageManager, 'prettier', '--check', '.'),
-    typecheck: shellCommand(packageManager, 'tsc', '--noEmit'),
-    test: shellCommand(packageManager, 'vitest', 'run'),
-    custom: 'node scripts/check-no-empty-catch.mjs',
-  };
+function fallbackStageCommands(packageManager: PackageManagerName, stage: ConstraintStage): string[] {
+  const custom = commandToText(['node', 'scripts/check-no-empty-catch.mjs']);
+  switch (stage) {
+    case 'pre-commit':
+      return [
+        commandToText(executableCommand(packageManager, 'oxlint', '.')),
+        commandToText(executableCommand(packageManager, 'prettier', '--check', '.')),
+        custom,
+      ];
+    case 'pre-push':
+      return [
+        commandToText(executableCommand(packageManager, 'tsc', '--noEmit')),
+        commandToText(executableCommand(packageManager, 'vitest', 'run')),
+      ];
+    case 'ci':
+      return [
+        commandToText(executableCommand(packageManager, 'oxlint', '.')),
+        commandToText(executableCommand(packageManager, 'prettier', '--check', '.')),
+        commandToText(executableCommand(packageManager, 'tsc', '--noEmit')),
+        commandToText(executableCommand(packageManager, 'vitest', 'run', '--coverage')),
+        custom,
+      ];
+  }
+}
+
+function hookLines(context: RenderContext, stage: 'pre-commit' | 'pre-push'): string[] {
+  if (context.constraints === undefined) {
+    return fallbackStageCommands(context.packageManager, stage);
+  }
+  return context.constraints
+    .filter(constraint => constraint.stages.includes(stage))
+    .map(constraint => {
+      const command = commandToText(constraint.checkCommand);
+      return constraint.mode === 'report' ? `${command} || true` : command;
+    });
 }
 
 function preCommit(context: RenderContext): string {
-  const command = hookCommand(context.packageManager);
-  return `#!/bin/sh
-set -eu
-
-${command.lint}
-${command.format}
-${command.custom}
-`;
+  const lines = hookLines(context, 'pre-commit');
+  return lines.length > 0 ? `#!/bin/sh\nset -eu\n\n${lines.join('\n')}\n` : '#!/bin/sh\nset -eu\n';
 }
 
 function prePush(context: RenderContext): string {
-  const command = hookCommand(context.packageManager);
-  return `#!/bin/sh
-set -eu
+  const lines = hookLines(context, 'pre-push');
+  return lines.length > 0 ? `#!/bin/sh\nset -eu\n\n${lines.join('\n')}\n` : '#!/bin/sh\nset -eu\n';
+}
 
-${command.typecheck}
-${command.test}
-`;
+function ciSteps(context: RenderContext): string[] {
+  if (context.constraints === undefined) {
+    return fallbackStageCommands(context.packageManager, 'ci').map(command => `      - run: ${command}`);
+  }
+  return context.constraints
+    .filter(constraint => constraint.stages.includes('ci'))
+    .map((constraint) => {
+      const run = `      - run: ${commandToText(constraint.checkCommand)}`;
+      return constraint.mode === 'report' ? `${run}\n        continue-on-error: true` : run;
+    });
 }
 
 function ci(context: RenderContext): string {
-  const command = hookCommand(context.packageManager);
+  const steps = ciSteps(context);
+  const stepsBlock = steps.length > 0 ? `${steps.join('\n')}\n` : '';
 
   if (context.packageManager === 'pnpm') {
     return `name: Harness checks
 
 on:
   push:
-    branches: [main]
   pull_request:
 
 jobs:
@@ -371,12 +393,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: ${command.lint}
-      - run: ${command.format}
-      - run: ${command.typecheck}
-      - run: ${shellCommand(context.packageManager, 'vitest', 'run', '--coverage')}
-      - run: ${command.custom}
-`;
+${stepsBlock}`;
   }
 
   if (context.packageManager === 'npm') {
@@ -384,7 +401,6 @@ jobs:
 
 on:
   push:
-    branches: [main]
   pull_request:
 
 jobs:
@@ -397,12 +413,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: ${command.lint}
-      - run: ${command.format}
-      - run: ${command.typecheck}
-      - run: ${shellCommand(context.packageManager, 'vitest', 'run', '--coverage')}
-      - run: ${command.custom}
-`;
+${stepsBlock}`;
   }
 
   return `# Harness checks
@@ -575,19 +586,19 @@ export const typescriptTemplates: readonly TemplateDefinition[] = [
   },
   {
     id: 'ts/pre-commit',
-    version: 1,
+    version: 2,
     description: 'Git pre-commit hook',
     render: context => preCommit(context),
   },
   {
     id: 'ts/pre-push',
-    version: 1,
+    version: 2,
     description: 'Git pre-push hook',
     render: context => prePush(context),
   },
   {
     id: 'ts/ci',
-    version: 1,
+    version: 2,
     description: 'GitHub Actions harness checks',
     render: context => ci(context),
   },

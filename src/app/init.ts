@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { applyChangeSet } from '../core/change-set.ts';
 import { HarnessError } from '../core/errors.ts';
+import { readTextFile } from '../core/files.ts';
 import { runCommand } from '../core/commands.ts';
 import { sha256 } from '../core/hash.ts';
 import { buildProjectPlan } from './plan.ts';
@@ -12,6 +13,7 @@ import type {
   PlannedChange,
   ProjectManifest,
   RenderContext,
+  SelectionOptions,
 } from '../core/types.ts';
 import { MANIFEST_PATH } from '../core/types.ts';
 
@@ -21,6 +23,7 @@ export interface InitResult {
   manifestPath: string;
   files: string[];
   skipped: string[];
+  adopted: string[];
   constraints: string[];
   requiredPackages: string[];
   installCommand: string | null;
@@ -31,8 +34,9 @@ export interface InitResult {
   warnings: string[];
 }
 
-export interface InitOptions {
+export interface InitOptions extends SelectionOptions {
   installHooks?: boolean;
+  adopt?: boolean;
 }
 
 function installHooks(root: string): boolean {
@@ -59,17 +63,21 @@ export function initializeProject(root: string, options: InitOptions = {}): Init
     );
   }
 
-  const { facts, adapter, plan, projectPlan } = buildProjectPlan(root);
-  if (projectPlan.conflicts.length > 0) {
+  const { facts, adapter, plan, projectPlan } = buildProjectPlan(root, options);
+  const adopt = options.adopt === true;
+  if (!adopt && projectPlan.conflicts.length > 0) {
     const paths = projectPlan.conflicts.map(conflict => conflict.path).join(', ');
     throw new HarnessError(
       'init-conflict',
-      `Refusing to overwrite existing managed files: ${paths}. Resolve the conflicts before init.`,
+      `Refusing to overwrite existing files: ${paths}. Resolve them, or pass --adopt to keep them unchanged as manual-owned files.`,
     );
   }
 
-  const installHooksEnabled = options.installHooks !== false;
-  const existingHooksPath = facts.hasGit ? configuredHooksPath(root) : null;
+  const hasLocalHooks = plan.files.some(
+    file => file.path === '.githooks/pre-commit' || file.path === '.githooks/pre-push',
+  );
+  const installHooksEnabled = options.installHooks !== false && hasLocalHooks;
+  const existingHooksPath = facts.hasGit && hasLocalHooks ? configuredHooksPath(root) : null;
   if (
     installHooksEnabled
     && existingHooksPath !== null
@@ -82,14 +90,17 @@ export function initializeProject(root: string, options: InitOptions = {}): Init
   }
 
   const packageManager = facts.packageManager ?? 'npm';
+  const constraints = plan.constraints.map(constraint => manifestConstraint(constraint));
   const context: RenderContext = {
     projectName: facts.name,
     packageManager,
+    constraints,
   };
 
   const changes: PlannedChange[] = [];
   const files: ManifestFile[] = [];
   const skipped: string[] = [];
+  const adopted: string[] = [];
 
   for (const file of plan.files) {
     const exists = existsSync(join(root, file.path));
@@ -98,7 +109,25 @@ export function initializeProject(root: string, options: InitOptions = {}): Init
         skipped.push(file.path);
         continue;
       }
-      throw new HarnessError('init-conflict', `Refusing to overwrite existing file: ${file.path}`);
+      if (!adopt) {
+        throw new HarnessError('init-conflict', `Refusing to overwrite existing file: ${file.path}`);
+      }
+      const template = adapter.template(file.templateId);
+      if (template === undefined) {
+        throw new HarnessError(
+          'template-missing',
+          `Adapter ${adapter.id} is missing template ${file.templateId}.`,
+        );
+      }
+      adopted.push(file.path);
+      files.push({
+        path: file.path,
+        templateId: file.templateId,
+        templateVersion: template.version,
+        ownership: 'manual',
+        sha256: sha256(readTextFile(root, file.path)),
+      });
+      continue;
     }
 
     const template = adapter.template(file.templateId);
@@ -129,9 +158,7 @@ export function initializeProject(root: string, options: InitOptions = {}): Init
     });
   }
 
-  const constraints = plan.constraints.map(constraint => manifestConstraint(constraint));
-
-  let hooksInstalled = existingHooksPath === '.githooks';
+  let hooksInstalled = hasLocalHooks && existingHooksPath === '.githooks';
   const warnings: string[] = [];
 
   const manifest: ProjectManifest = newManifest({
@@ -178,6 +205,7 @@ export function initializeProject(root: string, options: InitOptions = {}): Init
     manifestPath: MANIFEST_PATH,
     files: changes.map(change => change.path),
     skipped,
+    adopted,
     constraints: constraints.map(constraint => constraint.id),
     requiredPackages: plan.requiredPackages,
     installCommand: projectPlan.installCommand,

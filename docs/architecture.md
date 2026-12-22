@@ -47,7 +47,7 @@ The core layer owns:
 - audit findings;
 - selftest results.
 
-Adapters own language-specific knowledge:
+Adapters own language-specific knowledge. Each constraint declares the files and packages it needs so subset selection (`constraints` / `exclude` / `report`) filters constraints, files, hooks/CI stages, and `requiredPackages` consistently:
 
 - project detection;
 - native tool names and commands;
@@ -73,7 +73,7 @@ Each file change records:
 
 Before writing anything, apply checks every path and every hash. It refuses to overwrite a modified managed file. It writes `merge` proposals as `<path>.new` instead of replacing the original. The manifest is written last, after all file operations succeed.
 
-`init`, `upgrade`, and future `retire` share this path, so upgrade safety does not depend on a second implementation.
+`init`, `upgrade`, `resolve`, and future `retire` share this path, so upgrade and merge-resolution safety do not depend on a second implementation.
 
 ## Generated artifacts
 
@@ -84,8 +84,8 @@ Generated files are copied into the target project. They are not loaded from the
 - `vitest.config.ts`;
 - `scripts/check-no-empty-catch.mjs`;
 - `.harness/fixtures/...`;
-- `.githooks/pre-commit` and `.githooks/pre-push`;
-- `.github/workflows/ci.yml`;
+- `.githooks/pre-commit` and/or `.githooks/pre-push` (only for stages used by the selected constraints);
+- `.github/workflows/ci.yml` (only when selected constraints include the `ci` stage);
 - `.harness/manifest.json`.
 
 `tsconfig.json` is seeded only when the target project lacks one. A project-owned file is never silently replaced during initialization.

@@ -2,8 +2,11 @@ import { HarnessError } from '../../core/errors.ts';
 import type {
   AdapterPlan,
   ConstraintDefinition,
+  ConstraintStage,
+  FileSpec,
   PackageManagerName,
   ProjectFacts,
+  SelectionOptions,
   StackAdapter,
   TemplateDefinition,
 } from '../../core/types.ts';
@@ -33,6 +36,12 @@ function constraints(packageManager: PackageManagerName): ConstraintDefinition[]
         negativeArgs: ['.harness/fixtures/lint/bad.ts'],
         negativeMustContain: 'no-debugger',
       },
+      files: [
+        '.oxlintrc.json',
+        '.harness/fixtures/lint/good.ts',
+        '.harness/fixtures/lint/bad.ts',
+      ],
+      packages: ['oxlint'],
     },
     {
       id: 'ts/format',
@@ -58,6 +67,14 @@ function constraints(packageManager: PackageManagerName): ConstraintDefinition[]
         negativeArgs: ['.harness/fixtures/format/bad.ts'],
         negativeMustContain: 'Code style issues found',
       },
+      files: [
+        '.prettierrc.json',
+        '.prettierignore',
+        '.harness/fixtures/format/good.ts',
+        '.harness/fixtures/format/bad.ts',
+        '.harness/fixtures/format/.prettierignore',
+      ],
+      packages: ['prettier'],
     },
     {
       id: 'ts/typecheck',
@@ -75,6 +92,14 @@ function constraints(packageManager: PackageManagerName): ConstraintDefinition[]
         negativeArgs: ['.harness/fixtures/typecheck/tsconfig.bad.json'],
         negativeMustContain: 'TS2322',
       },
+      files: [
+        'tsconfig.json',
+        '.harness/fixtures/typecheck/good.ts',
+        '.harness/fixtures/typecheck/bad.ts',
+        '.harness/fixtures/typecheck/tsconfig.good.json',
+        '.harness/fixtures/typecheck/tsconfig.bad.json',
+      ],
+      packages: ['typescript@^6.0.3', '@types/node'],
     },
     {
       id: 'ts/test',
@@ -92,6 +117,14 @@ function constraints(packageManager: PackageManagerName): ConstraintDefinition[]
         negativeArgs: ['.harness/fixtures/test/vitest.bad.config.ts'],
         negativeMustContain: 'expected 1 to be 2',
       },
+      files: [
+        'vitest.config.ts',
+        '.harness/fixtures/test/good.test.ts',
+        '.harness/fixtures/test/bad.test.ts',
+        '.harness/fixtures/test/vitest.good.config.ts',
+        '.harness/fixtures/test/vitest.bad.config.ts',
+      ],
+      packages: ['vitest'],
     },
     {
       id: 'ts/coverage',
@@ -109,6 +142,16 @@ function constraints(packageManager: PackageManagerName): ConstraintDefinition[]
         negativeArgs: ['.harness/fixtures/coverage-gate/vitest.bad.config.ts'],
         negativeMustContain: 'does not meet global threshold',
       },
+      files: [
+        'vitest.config.ts',
+        '.harness/fixtures/coverage-gate/good.ts',
+        '.harness/fixtures/coverage-gate/good.test.ts',
+        '.harness/fixtures/coverage-gate/bad.ts',
+        '.harness/fixtures/coverage-gate/bad.test.ts',
+        '.harness/fixtures/coverage-gate/vitest.good.config.ts',
+        '.harness/fixtures/coverage-gate/vitest.bad.config.ts',
+      ],
+      packages: ['vitest', '@vitest/coverage-v8'],
     },
     {
       id: 'ts/no-empty-catch',
@@ -126,9 +169,102 @@ function constraints(packageManager: PackageManagerName): ConstraintDefinition[]
         negativeArgs: ['.harness/fixtures/no-empty-catch/bad.ts'],
         negativeMustContain: 'empty catch block',
       },
+      files: [
+        'scripts/check-no-empty-catch.mjs',
+        '.harness/fixtures/no-empty-catch/good.ts',
+        '.harness/fixtures/no-empty-catch/bad.ts',
+      ],
+      packages: ['typescript@^6.0.3'],
     },
   ];
 }
+
+const ALL_FILES: readonly FileSpec[] = [
+  { path: '.oxlintrc.json', templateId: 'ts/oxlint', ownership: 'managed' },
+  { path: '.prettierrc.json', templateId: 'ts/prettier', ownership: 'managed' },
+  { path: '.prettierignore', templateId: 'ts/prettier-ignore', ownership: 'managed' },
+  { path: 'tsconfig.json', templateId: 'ts/tsconfig', ownership: 'seeded' },
+  { path: 'vitest.config.ts', templateId: 'ts/vitest', ownership: 'managed' },
+  {
+    path: 'scripts/check-no-empty-catch.mjs',
+    templateId: 'ts/no-empty-catch',
+    ownership: 'managed',
+    mode: 0o755,
+  },
+  { path: '.harness/fixtures/no-empty-catch/good.ts', templateId: 'ts/no-empty-catch-good', ownership: 'managed' },
+  { path: '.harness/fixtures/no-empty-catch/bad.ts', templateId: 'ts/no-empty-catch-bad', ownership: 'managed' },
+  { path: '.harness/fixtures/lint/good.ts', templateId: 'ts/lint-fixture-good', ownership: 'managed' },
+  { path: '.harness/fixtures/lint/bad.ts', templateId: 'ts/lint-fixture-bad', ownership: 'managed' },
+  { path: '.harness/fixtures/format/good.ts', templateId: 'ts/format-fixture-good', ownership: 'managed' },
+  { path: '.harness/fixtures/format/bad.ts', templateId: 'ts/format-fixture-bad', ownership: 'managed' },
+  { path: '.harness/fixtures/format/.prettierignore', templateId: 'ts/format-fixture-ignore', ownership: 'managed' },
+  { path: '.harness/fixtures/typecheck/good.ts', templateId: 'ts/typecheck-fixture-good', ownership: 'managed' },
+  { path: '.harness/fixtures/typecheck/bad.ts', templateId: 'ts/typecheck-fixture-bad', ownership: 'managed' },
+  {
+    path: '.harness/fixtures/typecheck/tsconfig.good.json',
+    templateId: 'ts/typecheck-fixture-config-good',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/typecheck/tsconfig.bad.json',
+    templateId: 'ts/typecheck-fixture-config-bad',
+    ownership: 'managed',
+  },
+  { path: '.harness/fixtures/test/good.test.ts', templateId: 'ts/test-fixture-good', ownership: 'managed' },
+  { path: '.harness/fixtures/test/bad.test.ts', templateId: 'ts/test-fixture-bad', ownership: 'managed' },
+  {
+    path: '.harness/fixtures/test/vitest.good.config.ts',
+    templateId: 'ts/test-fixture-config-good',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/test/vitest.bad.config.ts',
+    templateId: 'ts/test-fixture-config-bad',
+    ownership: 'managed',
+  },
+  { path: '.harness/fixtures/coverage-gate/good.ts', templateId: 'ts/coverage-fixture-good', ownership: 'managed' },
+  {
+    path: '.harness/fixtures/coverage-gate/good.test.ts',
+    templateId: 'ts/coverage-fixture-good-test',
+    ownership: 'managed',
+  },
+  { path: '.harness/fixtures/coverage-gate/bad.ts', templateId: 'ts/coverage-fixture-bad', ownership: 'managed' },
+  {
+    path: '.harness/fixtures/coverage-gate/bad.test.ts',
+    templateId: 'ts/coverage-fixture-bad-test',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/coverage-gate/vitest.good.config.ts',
+    templateId: 'ts/coverage-fixture-config-good',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/coverage-gate/vitest.bad.config.ts',
+    templateId: 'ts/coverage-fixture-config-bad',
+    ownership: 'managed',
+  },
+  { path: '.githooks/pre-commit', templateId: 'ts/pre-commit', ownership: 'managed', mode: 0o755 },
+  { path: '.githooks/pre-push', templateId: 'ts/pre-push', ownership: 'managed', mode: 0o755 },
+  { path: '.github/workflows/ci.yml', templateId: 'ts/ci', ownership: 'managed' },
+];
+
+const ALL_REQUIRED_PACKAGES = [
+  'oxlint',
+  'prettier',
+  // The project-owned check uses the TypeScript 6 JavaScript compiler API.
+  // TypeScript 7 exposes a different native/API surface.
+  'typescript@^6.0.3',
+  '@types/node',
+  'vitest',
+  '@vitest/coverage-v8',
+];
+
+const HOOK_STAGE_FILES: Record<ConstraintStage, string> = {
+  'pre-commit': '.githooks/pre-commit',
+  'pre-push': '.githooks/pre-push',
+  ci: '.github/workflows/ci.yml',
+};
 
 export const typescriptAdapter: StackAdapter = {
   id: 'typescript-node',
@@ -136,7 +272,7 @@ export const typescriptAdapter: StackAdapter = {
   displayName: 'TypeScript / Node',
   templates: typescriptTemplates,
 
-  buildPlan(facts: ProjectFacts): AdapterPlan {
+  buildPlan(facts: ProjectFacts, selection?: SelectionOptions): AdapterPlan {
     if (facts.stack !== 'typescript-node') {
       throw new HarnessError(
         'unsupported-stack',
@@ -152,173 +288,33 @@ export const typescriptAdapter: StackAdapter = {
       );
     }
 
+    const includedIds = selection?.constraints === undefined
+      ? undefined
+      : new Set(selection.constraints);
+    const excludedIds = new Set(selection?.exclude ?? []);
+    const reportIds = new Set(selection?.report ?? []);
+
+    const chosenConstraints = constraints(packageManager)
+      .filter(constraint => (includedIds === undefined || includedIds.has(constraint.id)) && !excludedIds.has(constraint.id))
+      .map(constraint => reportIds.has(constraint.id)
+        ? { ...constraint, mode: 'report' as const }
+        : constraint);
+
+    const neededFiles = new Set<string>(chosenConstraints.flatMap(constraint => constraint.files));
+    for (const constraint of chosenConstraints) {
+      for (const stage of constraint.stages) {
+        neededFiles.add(HOOK_STAGE_FILES[stage]);
+      }
+    }
+
+    const neededPackages = new Set(chosenConstraints.flatMap(constraint => constraint.packages));
+
     return {
-      constraints: constraints(packageManager),
-      files: [
-        {
-          path: '.oxlintrc.json',
-          templateId: 'ts/oxlint',
-          ownership: 'managed',
-        },
-        {
-          path: '.prettierrc.json',
-          templateId: 'ts/prettier',
-          ownership: 'managed',
-        },
-        {
-          path: '.prettierignore',
-          templateId: 'ts/prettier-ignore',
-          ownership: 'managed',
-        },
-        {
-          path: 'tsconfig.json',
-          templateId: 'ts/tsconfig',
-          ownership: 'seeded',
-        },
-        {
-          path: 'vitest.config.ts',
-          templateId: 'ts/vitest',
-          ownership: 'managed',
-        },
-        {
-          path: 'scripts/check-no-empty-catch.mjs',
-          templateId: 'ts/no-empty-catch',
-          ownership: 'managed',
-          mode: 0o755,
-        },
-        {
-          path: '.harness/fixtures/no-empty-catch/good.ts',
-          templateId: 'ts/no-empty-catch-good',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/no-empty-catch/bad.ts',
-          templateId: 'ts/no-empty-catch-bad',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/lint/good.ts',
-          templateId: 'ts/lint-fixture-good',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/lint/bad.ts',
-          templateId: 'ts/lint-fixture-bad',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/format/good.ts',
-          templateId: 'ts/format-fixture-good',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/format/bad.ts',
-          templateId: 'ts/format-fixture-bad',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/format/.prettierignore',
-          templateId: 'ts/format-fixture-ignore',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/typecheck/good.ts',
-          templateId: 'ts/typecheck-fixture-good',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/typecheck/bad.ts',
-          templateId: 'ts/typecheck-fixture-bad',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/typecheck/tsconfig.good.json',
-          templateId: 'ts/typecheck-fixture-config-good',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/typecheck/tsconfig.bad.json',
-          templateId: 'ts/typecheck-fixture-config-bad',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/test/good.test.ts',
-          templateId: 'ts/test-fixture-good',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/test/bad.test.ts',
-          templateId: 'ts/test-fixture-bad',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/test/vitest.good.config.ts',
-          templateId: 'ts/test-fixture-config-good',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/test/vitest.bad.config.ts',
-          templateId: 'ts/test-fixture-config-bad',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/coverage-gate/good.ts',
-          templateId: 'ts/coverage-fixture-good',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/coverage-gate/good.test.ts',
-          templateId: 'ts/coverage-fixture-good-test',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/coverage-gate/bad.ts',
-          templateId: 'ts/coverage-fixture-bad',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/coverage-gate/bad.test.ts',
-          templateId: 'ts/coverage-fixture-bad-test',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/coverage-gate/vitest.good.config.ts',
-          templateId: 'ts/coverage-fixture-config-good',
-          ownership: 'managed',
-        },
-        {
-          path: '.harness/fixtures/coverage-gate/vitest.bad.config.ts',
-          templateId: 'ts/coverage-fixture-config-bad',
-          ownership: 'managed',
-        },
-        {
-          path: '.githooks/pre-commit',
-          templateId: 'ts/pre-commit',
-          ownership: 'managed',
-          mode: 0o755,
-        },
-        {
-          path: '.githooks/pre-push',
-          templateId: 'ts/pre-push',
-          ownership: 'managed',
-          mode: 0o755,
-        },
-        {
-          path: '.github/workflows/ci.yml',
-          templateId: 'ts/ci',
-          ownership: 'managed',
-        },
-      ],
-      requiredPackages: [
-        'oxlint',
-        'prettier',
-        // The project-owned check uses the TypeScript 6 JavaScript compiler API.
-        // TypeScript 7 exposes a different native/API surface.
-        'typescript@^6.0.3',
-        '@types/node',
-        'vitest',
-        '@vitest/coverage-v8',
-      ],
+      constraints: chosenConstraints,
+      files: ALL_FILES.filter(file => neededFiles.has(file.path)).map(file => ({ ...file })),
+      requiredPackages: ALL_REQUIRED_PACKAGES.filter(pkg => neededPackages.has(pkg)),
+      preset: selection?.preset
+        ?? (selection?.constraints !== undefined || selection?.exclude !== undefined ? 'custom' : 'minimal'),
     };
   },
 

@@ -410,7 +410,7 @@
     {
       "path": ".githooks/pre-commit",
       "templateId": "ts/pre-commit",
-      "templateVersion": 1,
+      "templateVersion": 2,
       "ownership": "managed",
       "sha256": "567f3519ba142e6e5200d091d4721d25de134b19de302a9e39d7f18543052568",
       "mode": 493
@@ -418,7 +418,7 @@
     {
       "path": ".githooks/pre-push",
       "templateId": "ts/pre-push",
-      "templateVersion": 1,
+      "templateVersion": 2,
       "ownership": "managed",
       "sha256": "8e4682acbbeb83d0ac4a320a6f4f4a1c55578a4bb742bf42e9f01f59cad65b99",
       "mode": 493
@@ -426,9 +426,9 @@
     {
       "path": ".github/workflows/ci.yml",
       "templateId": "ts/ci",
-      "templateVersion": 1,
+      "templateVersion": 2,
       "ownership": "managed",
-      "sha256": "6de21a21e066dc861b20674158468809ecab030f77934d1cd6ac16f336d7f7d6"
+      "sha256": "dda10ee614295e28ead8a9a989bdfd638f690ce472225594c17b2d9968d18fb2"
     }
   ],
   "hooks": {

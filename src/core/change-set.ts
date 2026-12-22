@@ -42,7 +42,10 @@ function validateChange(root: string, change: PlannedChange): void {
   if (change.action === 'merge') {
     const sidecar = resolveInsideRoot(root, `${change.path}.new`);
     if (existsSync(sidecar)) {
-      throw new HarnessError('merge-sidecar-exists', `Merge sidecar already exists: ${change.path}.new`);
+      throw new HarnessError(
+        'merge-sidecar-exists',
+        `Merge sidecar already exists: ${change.path}.new. Review and merge it, then run resolve --apply.`,
+      );
     }
   }
 

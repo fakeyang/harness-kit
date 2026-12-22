@@ -38,13 +38,22 @@ export interface SelftestSpec {
 export interface ConstraintDefinition {
   id: string;
   title: string;
-  description: string;
   category: ConstraintCategory;
+  description: string;
   stages: ConstraintStage[];
   mode: ConstraintMode;
   checkCommand: string[];
   remediation: string;
   selftest: SelftestSpec;
+  files: string[];
+  packages: string[];
+}
+
+export interface SelectionOptions {
+  constraints?: string[];
+  exclude?: string[];
+  report?: string[];
+  preset?: string;
 }
 
 export interface ManifestConstraint {
@@ -102,6 +111,7 @@ export interface ProjectFacts {
 export interface RenderContext {
   projectName: string;
   packageManager: PackageManagerName;
+  constraints?: ManifestConstraint[];
 }
 
 export interface FileSpec {
@@ -115,6 +125,7 @@ export interface AdapterPlan {
   constraints: ConstraintDefinition[];
   files: FileSpec[];
   requiredPackages: string[];
+  preset: string;
 }
 
 export interface TemplateDefinition {
@@ -129,7 +140,7 @@ export interface StackAdapter {
   readonly stack: StackName;
   readonly displayName: string;
   readonly templates: readonly TemplateDefinition[];
-  buildPlan(facts: ProjectFacts): AdapterPlan;
+  buildPlan(facts: ProjectFacts, selection?: SelectionOptions): AdapterPlan;
   template(id: string): TemplateDefinition | undefined;
 }
 
@@ -147,7 +158,7 @@ export interface PlannedChange {
 
 export interface ChangeSet {
   schemaVersion: 1;
-  command: 'init' | 'upgrade';
+  command: 'init' | 'upgrade' | 'resolve';
   root: string;
   changes: PlannedChange[];
   manifest?: ProjectManifest;
@@ -191,11 +202,19 @@ export interface UpgradeSuggestion {
   reason: string;
 }
 
+export interface UpgradeNotice {
+  kind: 'missing-file' | 'notify-only' | 'constraint-update-deferred' | 'constraint-removed';
+  message: string;
+  path?: string;
+  constraintId?: string;
+}
+
 export interface UpgradePlan {
   schemaVersion: 1;
   root: string;
   changes: PlannedChange[];
   suggestions: UpgradeSuggestion[];
+  notices: UpgradeNotice[];
   manifest?: ProjectManifest;
   expectedManifestHash: string;
 }

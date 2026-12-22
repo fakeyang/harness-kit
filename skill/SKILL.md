@@ -11,7 +11,7 @@ The tool is deterministic. You provide design judgment and conversation; the CLI
 
 ## Command
 
-Use the installed `harness-kit` command, or run `node <harness-kit-checkout>/src/cli/main.ts`. The CLI is currently a TypeScript/Node tool and the first adapter targets TypeScript/Node projects.
+Use the installed `harness-kit` command, or from a checkout run `node <harness-kit-checkout>/src/cli/main.ts` (Node >=22.18) or `node <harness-kit-checkout>/dist/cli/main.js` (after `pnpm run build`). The CLI runs on Node and the first adapter targets TypeScript/Node projects.
 
 Always use `--json` when you need to inspect structured results:
 
@@ -23,30 +23,43 @@ harness-kit selftest --root <project> --json
 harness-kit audit --root <project> --json
 harness-kit upgrade --root <project> --json
 harness-kit upgrade --root <project> --apply --json
+harness-kit upgrade --root <project> --apply --selftest --json
+harness-kit resolve --root <project> --json
+harness-kit resolve --root <project> --apply --json
 ```
+
+Useful flags on `plan` and `init`:
+
+- `--constraints ts/lint,ts/typecheck`: select a subset of constraint ids (`ts/lint`, `ts/format`, `ts/typecheck`, `ts/test`, `ts/coverage`, `ts/no-empty-catch`).
+- `--exclude ts/coverage`: exclude specific constraint ids from the selection.
+- `--report ts/lint`: run specific selected constraints in `report` mode (non-blocking: `|| true` in hooks, `continue-on-error: true` in CI). Default is `enforce`.
+- `--adopt` (on `init`): keep conflicting existing files unchanged and record them as `manual` ownership.
+
+Useful flags on other commands: `--path` (with `resolve`, limit to specific sidecar paths) and `--selftest` (with `upgrade --apply`, run self-tests after applying).
 
 ## Workflow
 
 1. Run `inspect`.
-2. Run `plan`. It is read-only.
-3. Before designing, ask about real failures and project-specific rules:
+2. Before designing, ask about real failures and project-specific rules:
    - What has caused rework or production incidents recently?
    - Where are the architectural boundaries, and which dependency directions are forbidden?
    - Which APIs, file formats, or persisted data must remain compatible?
-   - Are there existing tools or configs the project wants to keep?
-   - Is this a greenfield or legacy codebase? For legacy code, prefer a baseline and no-new-violation ratchet over an immediate full gate.
-4. Explain the proposed constraints and trade-offs. Do not accept a long checklist just because it exists. Prefer constraints that address observed failures.
-5. Get explicit approval for the plan, including the required package install command.
-6. Run `init`. If it reports a conflict, stop. Do not overwrite the existing managed file.
-7. Run the suggested package install command if the user approves it.
-8. Run `selftest`. A check without a positive and a negative fixture that proves the real check fails must not be presented as verified.
-9. Run `audit`.
+   - Are there existing tools or configs the project wants to keep? If the project already has a prettier/oxlint config or `ci.yml`, which ones should harness-kit generate versus adopt?
+   - Is this a greenfield or legacy codebase? For legacy code, select only the needed constraints with `--constraints` and prefer `--report` for non-blocking rollout over an immediate blocking gate.
+3. Run `plan` with the candidate `--constraints` / `--exclude` / `--report` flags. It is read-only. Explain the proposed constraints, files, modes, and trade-offs. Do not accept a long checklist just because it exists.
+4. Get explicit approval for the plan, including the required package install command and whether to use `--adopt` for conflicting files.
+5. Run `init` with the approved selection flags. Without `--adopt`, `init` refuses to overwrite conflicting files. With `--adopt`, adopted files are kept unchanged as `manual` and must be checked by `audit` (wire any reported missing commands into adopted hooks/CI before claiming wiring is verified). Use `--no-hooks` only if the owner wants to keep an existing `core.hooksPath`.
+6. Run the suggested package install command if the user approves it.
+7. Run `selftest`. A check without a positive and a negative fixture that proves the real check fails must not be presented as verified. Report mode constraints must still pass their self-tests.
+8. Run `audit`.
+9. For later upgrades: run `upgrade` (dry run) and show `changes`, `notices`, and `suggestions`. Get approval before `upgrade --apply`. For `merge` sidecars, help the owner merge each `<path>.new` into `<path>` and only after approval run `resolve --apply` to record hashes and clean up sidecars.
 
 ## Guardrails
 
 - Do not hand-edit `.harness/manifest.json`. It is generated metadata; use the CLI.
 - Do not run `init` over an existing manifest. Use `upgrade`.
-- Do not run `upgrade --apply` without showing the plan and getting approval.
+- Do not run `upgrade --apply` without showing the plan (including `notices` and `suggestions`) and getting approval.
+- Do not run `resolve --apply` until the owner has merged each `.new` sidecar into its target and approved recording the result.
 - Do not add new constraints automatically after a tool update. New constraints are suggestions until the owner selects them.
 - Do not overwrite a generated file whose content differs from the manifest. The safe action is a merge sidecar and human review.
 - Do not claim a check is verified because it exists. Run `selftest` and report the result.
@@ -60,6 +73,6 @@ harness-kit upgrade --root <project> --apply --json
 - A constraint should name the failure it prevents, not only the tool it runs.
 - Deterministic sensors should run early; expensive and semantic checks can run later.
 - Every check, including standard lint/format/typecheck/test/coverage checks, needs a real negative fixture and a positive fixture.
-- For legacy code, model adoption as `report -> ratchet -> enforce` instead of forcing a clean baseline.
+- For legacy code, prefer `report` mode (`--report`) before `enforce`; `ratchet` mode is reserved in the schema but not generated by the adapter yet.
 - Keep hook stages fast. Put the full matrix in CI.
 - Constraints that no longer prevent a unique failure mode should be retired, not kept for ceremony.
