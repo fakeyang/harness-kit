@@ -25,12 +25,13 @@ export function inspectProject(root: string): InspectResult {
   return {
     schemaVersion: 1,
     project: facts,
-    adapter: adapter === null
-      ? null
-      : {
-        id: adapter.id,
-        stack: adapter.stack,
-        displayName: adapter.displayName,
-      },
+    adapter:
+      adapter === null
+        ? null
+        : {
+            id: adapter.id,
+            stack: adapter.stack,
+            displayName: adapter.displayName,
+          },
   };
 }

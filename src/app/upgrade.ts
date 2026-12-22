@@ -36,7 +36,7 @@ export function planUpgrade(root: string): UpgradePlan {
     stack: manifest.project.stack,
     packageManager,
   });
-  const catalogById = new Map(catalog.constraints.map(c => [c.id, c] as const));
+  const catalogById = new Map(catalog.constraints.map((c) => [c.id, c] as const));
   const notices: UpgradeNotice[] = [];
 
   const candidates: ManifestConstraint[] = manifest.constraints.map((existing) => {
@@ -128,7 +128,7 @@ export function planUpgrade(root: string): UpgradePlan {
 
   const context = renderContext(root, manifest.project.name, packageManager, updatedConstraints);
   const changes: PlannedChange[] = [];
-  const updatedFiles: ManifestFile[] = manifest.files.map(file => ({ ...file }));
+  const updatedFiles: ManifestFile[] = manifest.files.map((file) => ({ ...file }));
 
   for (const file of manifest.files) {
     const disposition = dispositions.get(file.path);
@@ -140,7 +140,7 @@ export function planUpgrade(root: string): UpgradePlan {
     const nextHash = sha256(content);
 
     if (disposition.action === 'update') {
-      const index = updatedFiles.findIndex(candidate => candidate.path === file.path);
+      const index = updatedFiles.findIndex((candidate) => candidate.path === file.path);
       const existing = index >= 0 ? updatedFiles[index] : undefined;
       if (index >= 0 && existing !== undefined) {
         updatedFiles[index] = {
@@ -165,7 +165,7 @@ export function planUpgrade(root: string): UpgradePlan {
     }
 
     if (nextHash === disposition.currentHash) {
-      const index = updatedFiles.findIndex(candidate => candidate.path === file.path);
+      const index = updatedFiles.findIndex((candidate) => candidate.path === file.path);
       const existing = index >= 0 ? updatedFiles[index] : undefined;
       if (index >= 0 && existing !== undefined) {
         updatedFiles[index] = {
@@ -190,13 +190,14 @@ export function planUpgrade(root: string): UpgradePlan {
     });
   }
 
-  const existingConstraintIds = new Set(manifest.constraints.map(constraint => constraint.id));
+  const existingConstraintIds = new Set(manifest.constraints.map((constraint) => constraint.id));
   const suggestions: UpgradeSuggestion[] = catalog.constraints
-    .filter(constraint => !existingConstraintIds.has(constraint.id))
-    .map(constraint => ({
+    .filter((constraint) => !existingConstraintIds.has(constraint.id))
+    .map((constraint) => ({
       constraintId: constraint.id,
       title: constraint.title,
-      reason: 'This constraint is available in the current catalog but is not selected in the manifest.',
+      reason:
+        'This constraint is available in the current catalog but is not selected in the manifest.',
     }));
 
   const updatedManifest: ProjectManifest = {
@@ -205,10 +206,11 @@ export function planUpgrade(root: string): UpgradePlan {
     constraints: updatedConstraints,
     files: updatedFiles,
   };
-  const manifestChanges = changes.length > 0
-    || manifest.generator.version !== TOOL_VERSION
-    || JSON.stringify(updatedConstraints) !== JSON.stringify(manifest.constraints)
-    || JSON.stringify(updatedFiles) !== JSON.stringify(manifest.files);
+  const manifestChanges =
+    changes.length > 0 ||
+    manifest.generator.version !== TOOL_VERSION ||
+    JSON.stringify(updatedConstraints) !== JSON.stringify(manifest.constraints) ||
+    JSON.stringify(updatedFiles) !== JSON.stringify(manifest.files);
 
   return {
     schemaVersion: 1,

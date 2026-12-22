@@ -5,12 +5,7 @@ import { fileExists, readTextFile } from '../core/files.ts';
 import { sha256 } from '../core/hash.ts';
 import { readManifest } from '../core/manifest.ts';
 import { detectProject } from '../core/project.ts';
-import type {
-  AuditFinding,
-  AuditReport,
-  AuditSeverity,
-  ProjectManifest,
-} from '../core/types.ts';
+import type { AuditFinding, AuditReport, AuditSeverity, ProjectManifest } from '../core/types.ts';
 import { adapterFor } from './helpers.ts';
 import { hasActiveWiring, stageFile } from './wiring.ts';
 
@@ -73,9 +68,11 @@ function checkSelftests(root: string, manifest: ProjectManifest, findings: Audit
       continue;
     }
 
-    if (constraint.selftest.command === undefined
-      || constraint.selftest.positiveArgs === undefined
-      || constraint.selftest.negativeArgs === undefined) {
+    if (
+      constraint.selftest.command === undefined ||
+      constraint.selftest.positiveArgs === undefined ||
+      constraint.selftest.negativeArgs === undefined
+    ) {
       addFinding(
         findings,
         'error',
@@ -118,13 +115,9 @@ function checkFiles(
 ): void {
   for (const file of manifest.files) {
     if (!fileExists(root, file.path)) {
-      addFinding(
-        findings,
-        'error',
-        'file-missing',
-        `Generated file is missing: ${file.path}.`,
-        { path: file.path },
-      );
+      addFinding(findings, 'error', 'file-missing', `Generated file is missing: ${file.path}.`, {
+        path: file.path,
+      });
       continue;
     }
 
@@ -208,32 +201,41 @@ function checkRequiredPackages(
     packageManager: manifest.project.packageManager ?? facts.packageManager,
   };
   const knownIds = new Set(
-    adapter.buildPlan(compatibleFacts).constraints.map(constraint => constraint.id),
+    adapter.buildPlan(compatibleFacts).constraints.map((constraint) => constraint.id),
   );
   const selectedIds = manifest.constraints
-    .map(constraint => constraint.id)
-    .filter(id => knownIds.has(id));
+    .map((constraint) => constraint.id)
+    .filter((id) => knownIds.has(id));
   const plan = adapter.buildPlan(compatibleFacts, { constraints: selectedIds });
   const packageJsonPath = join(root, 'package.json');
 
   if (!existsSync(packageJsonPath)) {
-    addFinding(findings, 'warning', 'package-json-missing', 'package.json is missing; cannot verify required packages.');
+    addFinding(
+      findings,
+      'warning',
+      'package-json-missing',
+      'package.json is missing; cannot verify required packages.',
+    );
     return;
   }
 
   let packageJson: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(readFileSync(packageJsonPath, 'utf8'));
-    packageJson = typeof parsed === 'object' && parsed !== null ? parsed as Record<string, unknown> : {};
+    packageJson =
+      typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : {};
   } catch {
     addFinding(findings, 'warning', 'package-json-invalid', 'package.json is not valid JSON.');
     return;
   }
 
   const sections = ['dependencies', 'devDependencies', 'peerDependencies']
-    .map(section => packageJson[section])
-    .filter((section): section is Record<string, unknown> => typeof section === 'object' && section !== null);
-  const declared = new Set(sections.flatMap(section => Object.keys(section)));
+    .map((section) => packageJson[section])
+    .filter(
+      (section): section is Record<string, unknown> =>
+        typeof section === 'object' && section !== null,
+    );
+  const declared = new Set(sections.flatMap((section) => Object.keys(section)));
 
   for (const spec of plan.requiredPackages) {
     const name = packageName(spec);
@@ -248,13 +250,9 @@ function checkRequiredPackages(
   }
 }
 
-function checkHooks(
-  root: string,
-  manifest: ProjectManifest,
-  findings: AuditFinding[],
-): void {
+function checkHooks(root: string, manifest: ProjectManifest, findings: AuditFinding[]): void {
   const hasLocalHooks = manifest.files.some(
-    file => file.path === '.githooks/pre-commit' || file.path === '.githooks/pre-push',
+    (file) => file.path === '.githooks/pre-commit' || file.path === '.githooks/pre-push',
   );
   if (!hasLocalHooks) return;
 
@@ -303,7 +301,10 @@ export function auditProject(root: string): AuditReport {
   checkRequiredPackages(root, manifest, adapter, findings);
   checkHooks(root, manifest, findings);
 
-  if (manifest.project.packageManager !== null && facts.packageManager !== manifest.project.packageManager) {
+  if (
+    manifest.project.packageManager !== null &&
+    facts.packageManager !== manifest.project.packageManager
+  ) {
     addFinding(
       findings,
       'info',
@@ -313,9 +314,9 @@ export function auditProject(root: string): AuditReport {
   }
 
   const summary = {
-    errors: findings.filter(finding => finding.severity === 'error').length,
-    warnings: findings.filter(finding => finding.severity === 'warning').length,
-    info: findings.filter(finding => finding.severity === 'info').length,
+    errors: findings.filter((finding) => finding.severity === 'error').length,
+    warnings: findings.filter((finding) => finding.severity === 'warning').length,
+    info: findings.filter((finding) => finding.severity === 'info').length,
   };
 
   return {

@@ -18,7 +18,12 @@ export function readTextFile(root: string, relativePath: string): string {
   return readFileSync(resolveInsideRoot(root, relativePath), 'utf8');
 }
 
-export function writeTextFile(root: string, relativePath: string, content: string, mode?: number): void {
+export function writeTextFile(
+  root: string,
+  relativePath: string,
+  content: string,
+  mode?: number,
+): void {
   const target = resolveInsideRoot(root, relativePath);
   mkdirSync(dirname(target), { recursive: true });
 

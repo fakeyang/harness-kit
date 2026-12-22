@@ -87,8 +87,8 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
     ...(reportIds.length > 0 ? { report: reportIds } : {}),
   });
 
-  const existingIds = new Set(manifest.constraints.map(constraint => constraint.id));
-  const duplicates = requestedIds.filter(id => existingIds.has(id));
+  const existingIds = new Set(manifest.constraints.map((constraint) => constraint.id));
+  const duplicates = requestedIds.filter((id) => existingIds.has(id));
   if (duplicates.length > 0) {
     throw new HarnessError(
       'constraint-already-selected',
@@ -100,16 +100,18 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
     constraints: requestedIds,
     ...(reportIds.length > 0 ? { report: reportIds } : {}),
   });
-  const addedIds = addedPlan.constraints.map(constraint => constraint.id);
-  const addedConstraints = addedPlan.constraints.map(constraint => manifestConstraint(constraint));
+  const addedIds = addedPlan.constraints.map((constraint) => constraint.id);
+  const addedConstraints = addedPlan.constraints.map((constraint) =>
+    manifestConstraint(constraint),
+  );
   const combinedConstraints: ManifestConstraint[] = [
-    ...manifest.constraints.map(constraint => ({ ...constraint })),
+    ...manifest.constraints.map((constraint) => ({ ...constraint })),
     ...addedConstraints,
   ];
   const context = renderContext(root, manifest.project.name, packageManager, combinedConstraints);
 
-  const nextFiles: ManifestFile[] = manifest.files.map(file => ({ ...file }));
-  const trackedByPath = new Map(nextFiles.map(file => [file.path, file]));
+  const nextFiles: ManifestFile[] = manifest.files.map((file) => ({ ...file }));
+  const trackedByPath = new Map(nextFiles.map((file) => [file.path, file]));
   const changes = new Map<string, PlannedChange>();
   const skipped: string[] = [];
   const adopted: string[] = [];
@@ -150,7 +152,9 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
 
       if (!fileExists(root, tracked.path)) {
         if (tracked.ownership !== 'managed') {
-          warnings.push(`${tracked.path} is missing on disk; restore it or wire the new constraint manually.`);
+          warnings.push(
+            `${tracked.path} is missing on disk; restore it or wire the new constraint manually.`,
+          );
           continue;
         }
         changes.set(tracked.path, {
@@ -178,8 +182,8 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
 
       if (tracked.ownership !== 'managed' || currentHash !== tracked.sha256) {
         const unwired = addedConstraints
-          .filter(constraint => constraint.stages.includes(stage))
-          .map(constraint => constraint.id);
+          .filter((constraint) => constraint.stages.includes(stage))
+          .map((constraint) => constraint.id);
         throw new HarnessError(
           'add-conflict',
           `${tracked.path} was modified locally (or is manual-owned) and cannot be rewritten safely to wire ${unwired.join(', ')}. Merge the new command(s) manually after editing, or restore and upgrade the file first.`,
@@ -259,16 +263,16 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
     );
   }
 
-  const hasLocalHooks = hasLocalHookFiles(nextFiles.map(file => file.path));
-  const previouslyHadLocalHooks = hasLocalHookFiles(manifest.files.map(file => file.path));
+  const hasLocalHooks = hasLocalHookFiles(nextFiles.map((file) => file.path));
+  const previouslyHadLocalHooks = hasLocalHookFiles(manifest.files.map((file) => file.path));
   const installHooksEnabled = options.installHooks !== false && hasLocalHooks;
   const existingHooksPath = facts.hasGit && hasLocalHooks ? configuredHooksPath(root) : null;
 
   if (
-    !previouslyHadLocalHooks
-    && installHooksEnabled
-    && existingHooksPath !== null
-    && existingHooksPath !== '.githooks'
+    !previouslyHadLocalHooks &&
+    installHooksEnabled &&
+    existingHooksPath !== null &&
+    existingHooksPath !== '.githooks'
   ) {
     throw new HarnessError(
       'hooks-conflict',
@@ -300,19 +304,18 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
 
   const declaredPackages = readDeclaredPackageNames(root);
   const missingPackages = addedPlan.requiredPackages.filter(
-    spec => !declaredPackages.has(packageNameOf(spec)),
+    (spec) => !declaredPackages.has(packageNameOf(spec)),
   );
 
   const applyResultChanges = [...changes.values()];
-  const builtInstallCommand = missingPackages.length > 0
-    ? formatInstallCommand(packageManager, missingPackages)
-    : null;
+  const builtInstallCommand =
+    missingPackages.length > 0 ? formatInstallCommand(packageManager, missingPackages) : null;
 
   return {
     schemaVersion: 1,
     root,
     added: addedIds,
-    constraints: combinedConstraints.map(constraint => constraint.id),
+    constraints: combinedConstraints.map((constraint) => constraint.id),
     changes: applyResultChanges,
     skipped,
     adopted,
@@ -327,37 +330,40 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
 
 export function applyAdd(plan: AddPlan, options: { installHooks?: boolean } = {}): AddApplyResult {
   const warnings = [...plan.warnings];
-  const hasLocalHooks = hasLocalHookFiles(plan.manifest.files.map(file => file.path));
+  const hasLocalHooks = hasLocalHookFiles(plan.manifest.files.map((file) => file.path));
 
-  const result = applyChangeSet({
-    schemaVersion: 1,
-    command: 'add',
-    root: plan.root,
-    changes: plan.changes,
-    manifest: plan.manifest,
-    expectedManifestHash: plan.expectedManifestHash,
-  }, {
-    beforeManifestWrite: () => {
-      if (plan.manifest.hooks === undefined) return;
-      const facts = detectProject(plan.root);
-      if (!facts.hasGit || options.installHooks === false || !hasLocalHooks) return;
-      if (plan.manifest.hooks.installed) return;
-
-      let installed = false;
-      try {
-        installed = installHooks(plan.root);
-      } catch (error) {
-        if (!(error instanceof HarnessError)) throw error;
-        warnings.push(error.message);
-      }
-      if (plan.manifest.hooks !== undefined) {
-        plan.manifest.hooks.installed = installed;
-      }
-      if (!installed) {
-        warnings.push('Could not set core.hooksPath to .githooks. Run git config manually.');
-      }
+  const result = applyChangeSet(
+    {
+      schemaVersion: 1,
+      command: 'add',
+      root: plan.root,
+      changes: plan.changes,
+      manifest: plan.manifest,
+      expectedManifestHash: plan.expectedManifestHash,
     },
-  });
+    {
+      beforeManifestWrite: () => {
+        if (plan.manifest.hooks === undefined) return;
+        const facts = detectProject(plan.root);
+        if (!facts.hasGit || options.installHooks === false || !hasLocalHooks) return;
+        if (plan.manifest.hooks.installed) return;
+
+        let installed = false;
+        try {
+          installed = installHooks(plan.root);
+        } catch (error) {
+          if (!(error instanceof HarnessError)) throw error;
+          warnings.push(error.message);
+        }
+        if (plan.manifest.hooks !== undefined) {
+          plan.manifest.hooks.installed = installed;
+        }
+        if (!installed) {
+          warnings.push('Could not set core.hooksPath to .githooks. Run git config manually.');
+        }
+      },
+    },
+  );
 
   return { ...result, audit: auditProject(plan.root), warnings, manifest: plan.manifest };
 }

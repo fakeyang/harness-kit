@@ -36,11 +36,7 @@ function constraints(packageManager: PackageManagerName): ConstraintDefinition[]
         negativeArgs: ['.harness/fixtures/lint/bad.ts'],
         negativeMustContain: 'no-debugger',
       },
-      files: [
-        '.oxlintrc.json',
-        '.harness/fixtures/lint/good.ts',
-        '.harness/fixtures/lint/bad.ts',
-      ],
+      files: ['.oxlintrc.json', '.harness/fixtures/lint/good.ts', '.harness/fixtures/lint/bad.ts'],
       packages: ['oxlint'],
     },
     {
@@ -156,7 +152,8 @@ function constraints(packageManager: PackageManagerName): ConstraintDefinition[]
     {
       id: 'ts/no-empty-catch',
       title: 'Forbid empty catch blocks',
-      description: 'A project-owned TypeScript compiler API check that rejects silently swallowed errors.',
+      description:
+        'A project-owned TypeScript compiler API check that rejects silently swallowed errors.',
       category: 'style',
       stages: ['pre-commit', 'ci'],
       mode: 'enforce',
@@ -191,15 +188,51 @@ const ALL_FILES: readonly FileSpec[] = [
     ownership: 'managed',
     mode: 0o755,
   },
-  { path: '.harness/fixtures/no-empty-catch/good.ts', templateId: 'ts/no-empty-catch-good', ownership: 'managed' },
-  { path: '.harness/fixtures/no-empty-catch/bad.ts', templateId: 'ts/no-empty-catch-bad', ownership: 'managed' },
-  { path: '.harness/fixtures/lint/good.ts', templateId: 'ts/lint-fixture-good', ownership: 'managed' },
-  { path: '.harness/fixtures/lint/bad.ts', templateId: 'ts/lint-fixture-bad', ownership: 'managed' },
-  { path: '.harness/fixtures/format/good.ts', templateId: 'ts/format-fixture-good', ownership: 'managed' },
-  { path: '.harness/fixtures/format/bad.ts', templateId: 'ts/format-fixture-bad', ownership: 'managed' },
-  { path: '.harness/fixtures/format/.prettierignore', templateId: 'ts/format-fixture-ignore', ownership: 'managed' },
-  { path: '.harness/fixtures/typecheck/good.ts', templateId: 'ts/typecheck-fixture-good', ownership: 'managed' },
-  { path: '.harness/fixtures/typecheck/bad.ts', templateId: 'ts/typecheck-fixture-bad', ownership: 'managed' },
+  {
+    path: '.harness/fixtures/no-empty-catch/good.ts',
+    templateId: 'ts/no-empty-catch-good',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/no-empty-catch/bad.ts',
+    templateId: 'ts/no-empty-catch-bad',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/lint/good.ts',
+    templateId: 'ts/lint-fixture-good',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/lint/bad.ts',
+    templateId: 'ts/lint-fixture-bad',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/format/good.ts',
+    templateId: 'ts/format-fixture-good',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/format/bad.ts',
+    templateId: 'ts/format-fixture-bad',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/format/.prettierignore',
+    templateId: 'ts/format-fixture-ignore',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/typecheck/good.ts',
+    templateId: 'ts/typecheck-fixture-good',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/typecheck/bad.ts',
+    templateId: 'ts/typecheck-fixture-bad',
+    ownership: 'managed',
+  },
   {
     path: '.harness/fixtures/typecheck/tsconfig.good.json',
     templateId: 'ts/typecheck-fixture-config-good',
@@ -210,8 +243,16 @@ const ALL_FILES: readonly FileSpec[] = [
     templateId: 'ts/typecheck-fixture-config-bad',
     ownership: 'managed',
   },
-  { path: '.harness/fixtures/test/good.test.ts', templateId: 'ts/test-fixture-good', ownership: 'managed' },
-  { path: '.harness/fixtures/test/bad.test.ts', templateId: 'ts/test-fixture-bad', ownership: 'managed' },
+  {
+    path: '.harness/fixtures/test/good.test.ts',
+    templateId: 'ts/test-fixture-good',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/test/bad.test.ts',
+    templateId: 'ts/test-fixture-bad',
+    ownership: 'managed',
+  },
   {
     path: '.harness/fixtures/test/vitest.good.config.ts',
     templateId: 'ts/test-fixture-config-good',
@@ -222,13 +263,21 @@ const ALL_FILES: readonly FileSpec[] = [
     templateId: 'ts/test-fixture-config-bad',
     ownership: 'managed',
   },
-  { path: '.harness/fixtures/coverage-gate/good.ts', templateId: 'ts/coverage-fixture-good', ownership: 'managed' },
+  {
+    path: '.harness/fixtures/coverage-gate/good.ts',
+    templateId: 'ts/coverage-fixture-good',
+    ownership: 'managed',
+  },
   {
     path: '.harness/fixtures/coverage-gate/good.test.ts',
     templateId: 'ts/coverage-fixture-good-test',
     ownership: 'managed',
   },
-  { path: '.harness/fixtures/coverage-gate/bad.ts', templateId: 'ts/coverage-fixture-bad', ownership: 'managed' },
+  {
+    path: '.harness/fixtures/coverage-gate/bad.ts',
+    templateId: 'ts/coverage-fixture-bad',
+    ownership: 'managed',
+  },
   {
     path: '.harness/fixtures/coverage-gate/bad.test.ts',
     templateId: 'ts/coverage-fixture-bad-test',
@@ -288,37 +337,45 @@ export const typescriptAdapter: StackAdapter = {
       );
     }
 
-    const includedIds = selection?.constraints === undefined
-      ? undefined
-      : new Set(selection.constraints);
+    const includedIds =
+      selection?.constraints === undefined ? undefined : new Set(selection.constraints);
     const excludedIds = new Set(selection?.exclude ?? []);
     const reportIds = new Set(selection?.report ?? []);
 
     const chosenConstraints = constraints(packageManager)
-      .filter(constraint => (includedIds === undefined || includedIds.has(constraint.id)) && !excludedIds.has(constraint.id))
-      .map(constraint => reportIds.has(constraint.id)
-        ? { ...constraint, mode: 'report' as const }
-        : constraint);
+      .filter(
+        (constraint) =>
+          (includedIds === undefined || includedIds.has(constraint.id)) &&
+          !excludedIds.has(constraint.id),
+      )
+      .map((constraint) =>
+        reportIds.has(constraint.id) ? { ...constraint, mode: 'report' as const } : constraint,
+      );
 
-    const neededFiles = new Set<string>(chosenConstraints.flatMap(constraint => constraint.files));
+    const neededFiles = new Set<string>(
+      chosenConstraints.flatMap((constraint) => constraint.files),
+    );
     for (const constraint of chosenConstraints) {
       for (const stage of constraint.stages) {
         neededFiles.add(HOOK_STAGE_FILES[stage]);
       }
     }
 
-    const neededPackages = new Set(chosenConstraints.flatMap(constraint => constraint.packages));
+    const neededPackages = new Set(chosenConstraints.flatMap((constraint) => constraint.packages));
 
     return {
       constraints: chosenConstraints,
-      files: ALL_FILES.filter(file => neededFiles.has(file.path)).map(file => ({ ...file })),
-      requiredPackages: ALL_REQUIRED_PACKAGES.filter(pkg => neededPackages.has(pkg)),
-      preset: selection?.preset
-        ?? (selection?.constraints !== undefined || selection?.exclude !== undefined ? 'custom' : 'minimal'),
+      files: ALL_FILES.filter((file) => neededFiles.has(file.path)).map((file) => ({ ...file })),
+      requiredPackages: ALL_REQUIRED_PACKAGES.filter((pkg) => neededPackages.has(pkg)),
+      preset:
+        selection?.preset ??
+        (selection?.constraints !== undefined || selection?.exclude !== undefined
+          ? 'custom'
+          : 'minimal'),
     };
   },
 
   template(id: string): TemplateDefinition | undefined {
-    return this.templates.find(template => template.id === id);
+    return this.templates.find((template) => template.id === id);
   },
 };

@@ -7,7 +7,11 @@ export interface CommandResult {
   stderr: string;
 }
 
-export function runCommand(root: string, command: string[], options: { timeoutMs?: number } = {}): CommandResult {
+export function runCommand(
+  root: string,
+  command: string[],
+  options: { timeoutMs?: number } = {},
+): CommandResult {
   const [executable, ...args] = command;
 
   if (executable === undefined || executable.length === 0) {
@@ -23,7 +27,10 @@ export function runCommand(root: string, command: string[], options: { timeoutMs
   });
 
   if (result.error !== undefined) {
-    throw new HarnessError('command-failed', `Could not run "${command.join(' ')}": ${result.error.message}`);
+    throw new HarnessError(
+      'command-failed',
+      `Could not run "${command.join(' ')}": ${result.error.message}`,
+    );
   }
 
   return {

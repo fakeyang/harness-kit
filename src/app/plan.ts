@@ -49,7 +49,7 @@ export function validateSelection(
   selection: SelectionOptions = {},
 ): void {
   const catalog = adapter.buildPlan(facts);
-  const knownIds = new Set(catalog.constraints.map(constraint => constraint.id));
+  const knownIds = new Set(catalog.constraints.map((constraint) => constraint.id));
   const available = [...knownIds].join(', ');
 
   for (const field of ['constraints', 'exclude'] as const) {
@@ -67,8 +67,11 @@ export function validateSelection(
   const excluded = new Set(selection.exclude ?? []);
   const selectedIds = new Set(
     catalog.constraints
-      .filter(constraint => (included === undefined || included.has(constraint.id)) && !excluded.has(constraint.id))
-      .map(constraint => constraint.id),
+      .filter(
+        (constraint) =>
+          (included === undefined || included.has(constraint.id)) && !excluded.has(constraint.id),
+      )
+      .map((constraint) => constraint.id),
   );
   if (selectedIds.size === 0) {
     throw new HarnessError(
@@ -100,18 +103,19 @@ export function describePlan(
   plan: ReturnType<typeof planFor>,
   manifest?: ProjectManifest,
 ): ProjectPlan {
-  const manifestFiles = new Map((manifest?.files ?? []).map(file => [file.path, file]));
+  const manifestFiles = new Map((manifest?.files ?? []).map((file) => [file.path, file]));
 
   const files: PlannedFileDescription[] = plan.files.map((file) => {
     const exists = existsSync(join(facts.root, file.path));
     const tracked = manifestFiles.get(file.path);
-    const action: PlannedFileDescription['action'] = tracked !== undefined
-      ? 'skip'
-      : !exists
-        ? 'create'
-        : file.ownership === 'seeded'
-          ? 'skip'
-          : 'conflict';
+    const action: PlannedFileDescription['action'] =
+      tracked !== undefined
+        ? 'skip'
+        : !exists
+          ? 'create'
+          : file.ownership === 'seeded'
+            ? 'skip'
+            : 'conflict';
     return {
       path: file.path,
       templateId: file.templateId,
@@ -132,8 +136,11 @@ export function describePlan(
     constraints: plan.constraints,
     files,
     conflicts: files
-      .filter(file => file.action === 'conflict')
-      .map(file => ({ path: file.path, reason: 'An existing untracked managed file would conflict with generation.' })),
+      .filter((file) => file.action === 'conflict')
+      .map((file) => ({
+        path: file.path,
+        reason: 'An existing untracked managed file would conflict with generation.',
+      })),
     requiredPackages: plan.requiredPackages,
     installCommand: installCommand(packageManagerFor(facts), plan.requiredPackages),
   };

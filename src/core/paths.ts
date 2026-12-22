@@ -41,12 +41,13 @@ function realpath(path: string, target: string): string {
 
 export function resolveInsideRoot(root: string, target: string): string {
   const absoluteRoot = resolve(root);
-  const absoluteTarget = isAbsolute(target)
-    ? resolve(target)
-    : resolve(absoluteRoot, target);
+  const absoluteTarget = isAbsolute(target) ? resolve(target) : resolve(absoluteRoot, target);
 
   if (isOutside(absoluteRoot, absoluteTarget)) {
-    throw new HarnessError('path-outside-root', `Refusing to access a path outside the project root: ${target}`);
+    throw new HarnessError(
+      'path-outside-root',
+      `Refusing to access a path outside the project root: ${target}`,
+    );
   }
 
   const realRoot = realpath(absoluteRoot, target);

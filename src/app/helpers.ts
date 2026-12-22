@@ -62,9 +62,15 @@ export function manifestConstraint(constraint: ConstraintDefinition): ManifestCo
     remediation: constraint.remediation,
     selftest: {
       mode: constraint.selftest.mode,
-      ...(constraint.selftest.command === undefined ? {} : { command: [...constraint.selftest.command] }),
-      ...(constraint.selftest.positiveArgs === undefined ? {} : { positiveArgs: [...constraint.selftest.positiveArgs] }),
-      ...(constraint.selftest.negativeArgs === undefined ? {} : { negativeArgs: [...constraint.selftest.negativeArgs] }),
+      ...(constraint.selftest.command === undefined
+        ? {}
+        : { command: [...constraint.selftest.command] }),
+      ...(constraint.selftest.positiveArgs === undefined
+        ? {}
+        : { positiveArgs: [...constraint.selftest.positiveArgs] }),
+      ...(constraint.selftest.negativeArgs === undefined
+        ? {}
+        : { negativeArgs: [...constraint.selftest.negativeArgs] }),
       ...(constraint.selftest.negativeMustContain === undefined
         ? {}
         : { negativeMustContain: constraint.selftest.negativeMustContain }),
@@ -81,7 +87,10 @@ export function configuredHooksPath(root: string): string | null {
   const result = runCommand(root, ['git', 'config', '--get', 'core.hooksPath']);
   if (result.exitCode === 1) return null;
   if (result.exitCode !== 0) {
-    throw new HarnessError('hooks-query-failed', 'Could not read the existing Git core.hooksPath setting.');
+    throw new HarnessError(
+      'hooks-query-failed',
+      'Could not read the existing Git core.hooksPath setting.',
+    );
   }
 
   const configured = result.stdout.trim();
@@ -122,11 +131,11 @@ export function computePreset(
   catalogConstraints: readonly ConstraintDefinition[],
   manifestConstraints: readonly ManifestConstraint[],
 ): string {
-  const catalogModes = new Map(catalogConstraints.map(c => [c.id, c.mode]));
+  const catalogModes = new Map(catalogConstraints.map((c) => [c.id, c.mode]));
   if (
-    catalogConstraints.length > 0
-    && manifestConstraints.length === catalogConstraints.length
-    && manifestConstraints.every(c => catalogModes.get(c.id) === c.mode)
+    catalogConstraints.length > 0 &&
+    manifestConstraints.length === catalogConstraints.length &&
+    manifestConstraints.every((c) => catalogModes.get(c.id) === c.mode)
   ) {
     return 'minimal';
   }

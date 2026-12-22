@@ -12,7 +12,7 @@ interface SelftestCheck {
 
 function excerpt(result: CommandResult): string {
   const output = [result.stdout, result.stderr]
-    .filter(part => part.length > 0)
+    .filter((part) => part.length > 0)
     .join('\n')
     .trim();
   return output.length > 4_000 ? `${output.slice(0, 4_000)}\n…` : output;
@@ -47,33 +47,43 @@ function execute(
   }
 }
 
-function runFixtureCheck(root: string, spec: SelftestSpec, fallbackCommand: string[]): SelftestCheck[] {
+function runFixtureCheck(
+  root: string,
+  spec: SelftestSpec,
+  fallbackCommand: string[],
+): SelftestCheck[] {
   const command = spec.command ?? fallbackCommand;
   if (spec.positiveArgs === undefined || spec.negativeArgs === undefined) {
-    return [{
-      label: 'fixture configuration',
-      passed: false,
-      exitCode: null,
-      output: 'Fixture selftest requires positiveArgs and negativeArgs.',
-    }];
+    return [
+      {
+        label: 'fixture configuration',
+        passed: false,
+        exitCode: null,
+        output: 'Fixture selftest requires positiveArgs and negativeArgs.',
+      },
+    ];
   }
   if (spec.negativeMustContain === undefined) {
-    return [{
-      label: 'fixture expectation',
-      passed: false,
-      exitCode: null,
-      output: 'Fixture selftest requires negativeMustContain so a missing file or crash cannot pass as the expected finding.',
-    }];
+    return [
+      {
+        label: 'fixture expectation',
+        passed: false,
+        exitCode: null,
+        output:
+          'Fixture selftest requires negativeMustContain so a missing file or crash cannot pass as the expected finding.',
+      },
+    ];
   }
 
   const positive = execute(root, [...command, ...spec.positiveArgs], 'positive fixture must pass');
   const negative = execute(root, [...command, ...spec.negativeArgs], 'negative fixture must fail');
   const negativeResult = negative.result;
-  const expectedFailure = negative.check.exitCode !== null
-    && negative.check.exitCode !== 0
-    && negativeResult !== null
-    && (negativeResult.stdout.includes(spec.negativeMustContain)
-      || negativeResult.stderr.includes(spec.negativeMustContain));
+  const expectedFailure =
+    negative.check.exitCode !== null &&
+    negative.check.exitCode !== 0 &&
+    negativeResult !== null &&
+    (negativeResult.stdout.includes(spec.negativeMustContain) ||
+      negativeResult.stderr.includes(spec.negativeMustContain));
 
   return [
     positive.check,
@@ -93,9 +103,12 @@ export function runSelftests(root: string, constraintIds?: string[]): SelftestRe
   if (constraintIds !== undefined) {
     const requested = new Set(constraintIds);
     if (requested.size === 0) {
-      throw new HarnessError('constraint-selection-empty', 'Selftest constraint filter must not be empty.');
+      throw new HarnessError(
+        'constraint-selection-empty',
+        'Selftest constraint filter must not be empty.',
+      );
     }
-    const available = new Set(manifest.constraints.map(constraint => constraint.id));
+    const available = new Set(manifest.constraints.map((constraint) => constraint.id));
     for (const id of requested) {
       if (!available.has(id)) {
         throw new HarnessError(
@@ -104,18 +117,19 @@ export function runSelftests(root: string, constraintIds?: string[]): SelftestRe
         );
       }
     }
-    selected = manifest.constraints.filter(constraint => requested.has(constraint.id));
+    selected = manifest.constraints.filter((constraint) => requested.has(constraint.id));
   }
 
-  return selected.map(constraint => {
-    const checks = constraint.selftest.mode === 'fixture'
-      ? runFixtureCheck(root, constraint.selftest, constraint.checkCommand)
-      : [execute(root, constraint.checkCommand, 'smoke run must pass').check];
+  return selected.map((constraint) => {
+    const checks =
+      constraint.selftest.mode === 'fixture'
+        ? runFixtureCheck(root, constraint.selftest, constraint.checkCommand)
+        : [execute(root, constraint.checkCommand, 'smoke run must pass').check];
 
     return {
       constraintId: constraint.id,
       mode: constraint.selftest.mode,
-      passed: checks.length > 0 && checks.every(check => check.passed),
+      passed: checks.length > 0 && checks.every((check) => check.passed),
       checks,
     };
   });

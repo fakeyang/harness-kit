@@ -6,7 +6,11 @@ import type {
   TemplateDefinition,
 } from '../../core/types.ts';
 
-function packageCommand(packageManager: PackageManagerName, binary: string, ...args: string[]): string[] {
+function packageCommand(
+  packageManager: PackageManagerName,
+  binary: string,
+  ...args: string[]
+): string[] {
   switch (packageManager) {
     case 'pnpm':
       return ['pnpm', 'exec', binary, ...args];
@@ -287,9 +291,10 @@ describe('classify', () => {
 `;
 
 function vitestFixtureConfig(include: string, coverageInclude?: string): string {
-  const coverageBlock = coverageInclude === undefined
-    ? ''
-    : `      coverage: {
+  const coverageBlock =
+    coverageInclude === undefined
+      ? ''
+      : `      coverage: {
         include: ['${coverageInclude}'],
         exclude: [],
         reportsDirectory: fileURLToPath(new URL('../../../coverage/harness-selftest', import.meta.url)),
@@ -313,7 +318,10 @@ ${coverageBlock}    },
 `;
 }
 
-function fallbackStageCommands(packageManager: PackageManagerName, stage: ConstraintStage): string[] {
+function fallbackStageCommands(
+  packageManager: PackageManagerName,
+  stage: ConstraintStage,
+): string[] {
   const custom = commandToText(['node', 'scripts/check-no-empty-catch.mjs']);
   switch (stage) {
     case 'pre-commit':
@@ -343,8 +351,8 @@ function hookLines(context: RenderContext, stage: 'pre-commit' | 'pre-push'): st
     return fallbackStageCommands(context.packageManager, stage);
   }
   return context.constraints
-    .filter(constraint => constraint.stages.includes(stage))
-    .map(constraint => {
+    .filter((constraint) => constraint.stages.includes(stage))
+    .map((constraint) => {
       const command = commandToText(constraint.checkCommand);
       return constraint.mode === 'report' ? `${command} || true` : command;
     });
@@ -362,10 +370,12 @@ function prePush(context: RenderContext): string {
 
 function ciSteps(context: RenderContext): string[] {
   if (context.constraints === undefined) {
-    return fallbackStageCommands(context.packageManager, 'ci').map(command => `      - run: ${command}`);
+    return fallbackStageCommands(context.packageManager, 'ci').map(
+      (command) => `      - run: ${command}`,
+    );
   }
   return context.constraints
-    .filter(constraint => constraint.stages.includes('ci'))
+    .filter((constraint) => constraint.stages.includes('ci'))
     .map((constraint) => {
       const run = `      - run: ${commandToText(constraint.checkCommand)}`;
       return constraint.mode === 'report' ? `${run}\n        continue-on-error: true` : run;
@@ -601,18 +611,18 @@ export const typescriptTemplates: readonly TemplateDefinition[] = [
     id: 'ts/pre-commit',
     version: 3,
     description: 'Git pre-commit hook',
-    render: context => preCommit(context),
+    render: (context) => preCommit(context),
   },
   {
     id: 'ts/pre-push',
     version: 3,
     description: 'Git pre-push hook',
-    render: context => prePush(context),
+    render: (context) => prePush(context),
   },
   {
     id: 'ts/ci',
     version: 3,
     description: 'GitHub Actions harness checks',
-    render: context => ci(context),
+    render: (context) => ci(context),
   },
 ];

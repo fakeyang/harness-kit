@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+fixtures
+pnpm-lock.yaml
+package-lock.json
+.harness
+.githooks
+.pnpm-store
