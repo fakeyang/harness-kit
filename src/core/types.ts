@@ -74,6 +74,7 @@ export interface ManifestFile {
   ownership: Ownership;
   sha256: string;
   mode?: number;
+  pendingMergeTargetSha256?: string;
 }
 
 export interface ProjectManifest {

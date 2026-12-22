@@ -41,6 +41,7 @@ export interface AddPlan {
   requiredPackages: string[];
   missingPackages: string[];
   installCommand: string | null;
+  installHooks?: boolean;
   manifest: ProjectManifest;
   expectedManifestHash: string;
 }
@@ -318,6 +319,7 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
     requiredPackages: addedPlan.requiredPackages,
     missingPackages,
     installCommand: builtInstallCommand,
+    installHooks: options.installHooks !== false,
     manifest: nextManifest,
     expectedManifestHash,
   };
@@ -326,6 +328,28 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
 export function applyAdd(plan: AddPlan, options: { installHooks?: boolean } = {}): AddApplyResult {
   const warnings = [...plan.warnings];
   const hasLocalHooks = hasLocalHookFiles(plan.manifest.files.map((file) => file.path));
+  const manifest: ProjectManifest = {
+    ...plan.manifest,
+    ...(plan.manifest.hooks === undefined ? {} : { hooks: { ...plan.manifest.hooks } }),
+  };
+
+  const installHooksIntent = options.installHooks ?? plan.installHooks ?? true;
+  const shouldInstallHooks =
+    manifest.hooks !== undefined &&
+    detectProject(plan.root).hasGit &&
+    installHooksIntent &&
+    hasLocalHooks &&
+    !manifest.hooks.installed;
+
+  if (shouldInstallHooks) {
+    const currentHooksPath = configuredHooksPath(plan.root);
+    if (currentHooksPath !== null && currentHooksPath !== '.githooks') {
+      throw new HarnessError(
+        'hooks-conflict',
+        `Git core.hooksPath is currently ${currentHooksPath}; refusing to overwrite it with .githooks during add --apply. Use installHooks: false (--no-hooks on the CLI) to keep it unchanged, or re-run planAdd.`,
+      );
+    }
+  }
 
   const result = applyChangeSet(
     {
@@ -333,15 +357,12 @@ export function applyAdd(plan: AddPlan, options: { installHooks?: boolean } = {}
       command: 'add',
       root: plan.root,
       changes: plan.changes,
-      manifest: plan.manifest,
+      manifest,
       expectedManifestHash: plan.expectedManifestHash,
     },
     {
       beforeManifestWrite: () => {
-        if (plan.manifest.hooks === undefined) return;
-        const facts = detectProject(plan.root);
-        if (!facts.hasGit || options.installHooks === false || !hasLocalHooks) return;
-        if (plan.manifest.hooks.installed) return;
+        if (!shouldInstallHooks || manifest.hooks === undefined) return;
 
         let installed = false;
         try {
@@ -350,9 +371,7 @@ export function applyAdd(plan: AddPlan, options: { installHooks?: boolean } = {}
           if (!(error instanceof HarnessError)) throw error;
           warnings.push(error.message);
         }
-        if (plan.manifest.hooks !== undefined) {
-          plan.manifest.hooks.installed = installed;
-        }
+        manifest.hooks = { ...manifest.hooks, installed };
         if (!installed) {
           warnings.push('Could not set core.hooksPath to .githooks. Run git config manually.');
         }
@@ -360,5 +379,5 @@ export function applyAdd(plan: AddPlan, options: { installHooks?: boolean } = {}
     },
   );
 
-  return { ...result, audit: auditProject(plan.root), warnings, manifest: plan.manifest };
+  return { ...result, audit: auditProject(plan.root), warnings, manifest };
 }

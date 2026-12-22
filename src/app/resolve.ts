@@ -1,12 +1,10 @@
 import { auditProject } from './audit.ts';
 import type { AuditReport } from '../core/types.ts';
-import { statSync } from 'node:fs';
-import { join } from 'node:path';
 import { applyChangeSet, type ApplyResult } from '../core/change-set.ts';
 import { HarnessError } from '../core/errors.ts';
 import { fileExists, readTextFile } from '../core/files.ts';
 import { sha256 } from '../core/hash.ts';
-import { readManifestSnapshot } from '../core/manifest.ts';
+import { clearPendingMergeTarget, readManifestSnapshot } from '../core/manifest.ts';
 import { detectProject } from '../core/project.ts';
 import { TOOL_VERSION } from '../core/types.ts';
 import type { ManifestFile, PlannedChange, ProjectManifest } from '../core/types.ts';
@@ -85,17 +83,29 @@ export function planResolve(root: string, options: ResolveOptions = {}): Resolve
     const template = adapter.template(file.templateId);
     const sidecarHash = sha256(readTextFile(root, sidecarPath));
     const targetHash = sha256(readTextFile(root, file.path));
+    const targetHashAtSidecar = file.pendingMergeTargetSha256;
+    const merged =
+      targetHash === sidecarHash ||
+      (targetHashAtSidecar !== undefined &&
+        targetHash !== targetHashAtSidecar &&
+        targetHash !== file.sha256);
     let resolvedSha = file.sha256;
     let templateVersion = file.templateVersion;
 
-    const targetMtime = statSync(join(root, file.path)).mtimeMs;
-    const sidecarMtime = statSync(join(root, sidecarPath)).mtimeMs;
-    if (targetHash === sidecarHash || targetMtime >= sidecarMtime) {
+    if (merged) {
       resolvedSha = targetHash;
       templateVersion = template?.version ?? file.templateVersion;
+    } else if (targetHashAtSidecar === undefined) {
+      warnings.push(
+        `${file.path} differs from ${sidecarPath} and has no recorded pre-merge target hash; treating as unmerged and keeping recorded baseline hash and template version ${file.templateVersion}. Local content is left untouched; re-run upgrade to generate a sidecar with a recorded target hash if you still want the template changes.`,
+      );
+    } else if (targetHash === targetHashAtSidecar) {
+      warnings.push(
+        `${file.path} content is unchanged since ${sidecarPath} was written; treating as unmerged and keeping recorded baseline hash and template version ${file.templateVersion}. Local content is left untouched and a future upgrade will still merge rather than overwrite it.`,
+      );
     } else {
       warnings.push(
-        `${file.path} appears unchanged since ${sidecarPath} was written (or differs from it with an older timestamp); keeping recorded baseline hash and template version ${file.templateVersion}. Local content is left untouched and a future upgrade will still merge rather than overwrite it.`,
+        `${file.path} content was restored to the recorded baseline hash after ${sidecarPath} was written; treating as unmerged and keeping recorded baseline hash and template version ${file.templateVersion}. Local content is left untouched and a future upgrade will cleanly update this baseline target.`,
       );
     }
 
@@ -114,7 +124,7 @@ export function planResolve(root: string, options: ResolveOptions = {}): Resolve
     const resolved = resolvedByPath.get(file.path);
     if (resolved === undefined) return { ...file };
     return {
-      ...file,
+      ...clearPendingMergeTarget(file),
       sha256: resolved.sha256,
       templateVersion: resolved.templateVersion,
     };

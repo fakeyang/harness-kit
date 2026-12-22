@@ -263,6 +263,28 @@ test('validateManifest rejects invalid enums, duplicates, and escaping paths', (
     (error: unknown) => hasErrorCode(error, 'manifest-invalid'),
   );
 
+  const invalidPendingMerge = structuredClone(base) as unknown as Record<string, unknown>;
+  (invalidPendingMerge.files as Array<Record<string, unknown>>)[0]!.pendingMergeTargetSha256 = 123;
+  assert.throws(
+    () => validateManifest(invalidPendingMerge),
+    (error: unknown) => hasErrorCode(error, 'manifest-invalid'),
+  );
+
+  const emptyPendingMerge = structuredClone(base) as unknown as Record<string, unknown>;
+  (emptyPendingMerge.files as Array<Record<string, unknown>>)[0]!.pendingMergeTargetSha256 = '';
+  assert.throws(
+    () => validateManifest(emptyPendingMerge),
+    (error: unknown) => hasErrorCode(error, 'manifest-invalid'),
+  );
+
+  const validPendingMerge = structuredClone(base);
+  validPendingMerge.files[0]!.pendingMergeTargetSha256 = sha256('target-at-sidecar');
+  const roundTripped = validateManifest(JSON.parse(JSON.stringify(validPendingMerge)));
+  assert.equal(
+    roundTripped.files[0]?.pendingMergeTargetSha256,
+    validPendingMerge.files[0]?.pendingMergeTargetSha256,
+  );
+
   assert.throws(
     () => stageFile('bogus' as ConstraintStage),
     (error: unknown) => hasErrorCode(error, 'stage-invalid'),

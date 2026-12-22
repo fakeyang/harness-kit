@@ -27,7 +27,7 @@ The target project owns `.harness/manifest.json`. It is committed with the proje
 - `project`: the detected stack, package manager, and project name.
 - `preset`: the selected profile (`minimal` when all catalog constraints are selected with their default modes, or `custom` for subsets, report-mode selections, or subsets produced by `add` / `retire`).
 - `constraints`: the selected constraints, including stage, mode, check command, and selftest spec.
-- `files`: every generated, seeded, or adopted (`--adopt`) file, including template provenance, ownership, optional mode, and hash.
+- `files`: every generated, seeded, or adopted (`--adopt`) file, including template provenance, ownership, optional mode, and hash. While a `merge` sidecar is pending for a file, the entry also carries `pendingMergeTargetSha256` (the target file's content hash when the sidecar was proposed or last reused). It is an optional field within `schemaVersion: 1`, so manifests without it remain valid.
 - `hooks`: the hook directory and whether it was activated in the local Git configuration.
 
 ## File ownership
@@ -38,7 +38,7 @@ The target project owns `.harness/manifest.json`. It is committed with the proje
 | `seeded` | Generated once as a starting point; project-owned afterwards | Notify only |
 | `manual` | Project-authored file that the tool knows about | Audit only |
 
-The stored hash is the clean baseline hash used for safe update decisions. A mismatch means the project modified the file relative to that baseline. The tool must not silently overwrite a mismatch (an unmerged `resolve` therefore keeps the previous baseline hash). When a file's template or specification defines `mode` — including adopted (`--adopt`) files such as hooks — `mode` records the expected executable bits for `audit` to check; adopting a file never changes its on-disk permissions.
+The stored hash is the clean baseline hash used for safe update decisions. A mismatch means the project modified the file relative to that baseline. The tool must not silently overwrite a mismatch (an unmerged `resolve` therefore keeps the previous baseline hash). `resolve` clears `pendingMergeTargetSha256` when it closes that file's sidecar, and `upgrade`/`retire` also clear stale values when rewriting or recreating a file cleanly. When a file's template or specification defines `mode` — including adopted (`--adopt`) files such as hooks — `mode` records the expected executable bits for `audit` to check; adopting a file never changes its on-disk permissions.
 
 ## Constraint metadata
 

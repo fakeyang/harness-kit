@@ -144,6 +144,17 @@ function validateFile(value: unknown): ManifestFile {
     throw new HarnessError('manifest-invalid', 'File entry is missing required fields.');
   }
 
+  if (
+    value.pendingMergeTargetSha256 !== undefined &&
+    (typeof value.pendingMergeTargetSha256 !== 'string' ||
+      value.pendingMergeTargetSha256.length === 0)
+  ) {
+    throw new HarnessError(
+      'manifest-invalid',
+      'File pendingMergeTargetSha256 must be a non-empty string when present.',
+    );
+  }
+
   return {
     path: value.path,
     templateId: value.templateId,
@@ -151,7 +162,17 @@ function validateFile(value: unknown): ManifestFile {
     ownership: value.ownership,
     sha256: value.sha256,
     ...(typeof value.mode === 'number' ? { mode: value.mode } : {}),
+    ...(typeof value.pendingMergeTargetSha256 === 'string'
+      ? { pendingMergeTargetSha256: value.pendingMergeTargetSha256 }
+      : {}),
   };
+}
+
+export function clearPendingMergeTarget(file: ManifestFile): ManifestFile {
+  if (file.pendingMergeTargetSha256 === undefined) return { ...file };
+  const next = { ...file };
+  delete next.pendingMergeTargetSha256;
+  return next;
 }
 
 export function validateManifest(value: unknown): ProjectManifest {
