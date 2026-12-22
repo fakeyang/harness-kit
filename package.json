@@ -13,7 +13,8 @@
     "harness-kit": "./dist/cli/main.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "skills"
   ],
   "scripts": {
     "harness": "node src/cli/main.ts",

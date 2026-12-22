@@ -1,0 +1,11 @@
+{
+  "name": "harness-kit",
+  "version": "0.1.0",
+  "description": "Design, generate, verify, audit, and upgrade project harness constraints",
+  "license": "MIT",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Harness Kit",
+    "shortDescription": "Design and maintain project harness constraints"
+  }
+}

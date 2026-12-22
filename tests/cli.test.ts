@@ -38,6 +38,10 @@ test('packed CLI installs offline and runs from node_modules/.bin', (t) => {
     process.platform === 'win32' ? 'harness-kit.cmd' : 'harness-kit',
   );
   assert.equal(existsSync(bin), true);
+  assert.equal(
+    existsSync(join(consumer, 'node_modules', 'harness-kit', 'skills', 'harness-kit', 'SKILL.md')),
+    true,
+  );
 
   const versionOutput = execFileSync(bin, ['--version'], {
     cwd: consumer,
