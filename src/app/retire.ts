@@ -75,8 +75,8 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
     );
   }
 
-  const selectedIds = new Set(manifest.constraints.map(constraint => constraint.id));
-  const unknown = requestedIds.filter(id => !selectedIds.has(id));
+  const selectedIds = new Set(manifest.constraints.map((constraint) => constraint.id));
+  const unknown = requestedIds.filter((id) => !selectedIds.has(id));
   if (unknown.length > 0) {
     throw new HarnessError(
       'constraint-not-selected',
@@ -93,11 +93,11 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
   };
   const adapter = adapterFor(compatibleFacts);
   const catalogAll = adapter.buildPlan(compatibleFacts).constraints;
-  const catalogById = new Map(catalogAll.map(constraint => [constraint.id, constraint]));
+  const catalogById = new Map(catalogAll.map((constraint) => [constraint.id, constraint]));
 
   const retiredSet = new Set(requestedIds);
-  const retiredOrdered = manifest.constraints.filter(constraint => retiredSet.has(constraint.id));
-  const remaining = manifest.constraints.filter(constraint => !retiredSet.has(constraint.id));
+  const retiredOrdered = manifest.constraints.filter((constraint) => retiredSet.has(constraint.id));
+  const remaining = manifest.constraints.filter((constraint) => !retiredSet.has(constraint.id));
 
   const retiredCatalogDefs: ConstraintDefinition[] = [];
   const notices: RetireNotice[] = [];
@@ -115,7 +115,7 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
   }
 
   const remainingCatalogDefs = remaining
-    .map(constraint => catalogById.get(constraint.id))
+    .map((constraint) => catalogById.get(constraint.id))
     .filter((def): def is ConstraintDefinition => def !== undefined);
   const hasUnknownRemaining = remaining.length !== remainingCatalogDefs.length;
 
@@ -129,18 +129,19 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
     }
     notices.push({
       kind: 'cleanup-note',
-      message: 'At least one remaining constraint is not in the catalog; non-stage files were conservatively kept.',
+      message:
+        'At least one remaining constraint is not in the catalog; non-stage files were conservatively kept.',
     });
   }
 
   const neededStagePaths = new Set<string>();
   for (const stage of ['pre-commit', 'pre-push', 'ci'] as const) {
-    if (remaining.some(constraint => constraint.stages.includes(stage))) {
+    if (remaining.some((constraint) => constraint.stages.includes(stage))) {
       neededStagePaths.add(stageFile(stage));
     }
   }
 
-  const retiredFilesUnion = new Set<string>(retiredCatalogDefs.flatMap(def => def.files));
+  const retiredFilesUnion = new Set<string>(retiredCatalogDefs.flatMap((def) => def.files));
   const context = renderContext(root, manifest.project.name, packageManager, remaining);
 
   const changes = new Map<string, PlannedChange>();
@@ -160,12 +161,13 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
         continue;
       }
 
-      const stage = file.path === '.githooks/pre-commit'
-        ? 'pre-commit'
-        : file.path === '.githooks/pre-push'
-          ? 'pre-push'
-          : 'ci';
-      if (!retiredOrdered.some(constraint => constraint.stages.includes(stage))) {
+      const stage =
+        file.path === '.githooks/pre-commit'
+          ? 'pre-commit'
+          : file.path === '.githooks/pre-push'
+            ? 'pre-push'
+            : 'ci';
+      if (!retiredOrdered.some((constraint) => constraint.stages.includes(stage))) {
         nextFiles.push({ ...file });
         continue;
       }
@@ -241,7 +243,10 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
         });
       } else if (file.ownership === 'managed') {
         const existingSidecarPath = `${file.path}.new`;
-        if (fileExists(root, existingSidecarPath) && sha256(readTextFile(root, existingSidecarPath)) === nextHash) {
+        if (
+          fileExists(root, existingSidecarPath) &&
+          sha256(readTextFile(root, existingSidecarPath)) === nextHash
+        ) {
           nextFiles.push({ ...file });
           notices.push({
             kind: 'merge-sidecar',
@@ -317,11 +322,12 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
       continue;
     }
 
-    const reason = file.ownership === 'seeded'
-      ? 'seeded file is project-owned'
-      : file.ownership === 'manual'
-        ? 'manual file is left unchanged'
-        : 'file was modified locally and is left in place';
+    const reason =
+      file.ownership === 'seeded'
+        ? 'seeded file is project-owned'
+        : file.ownership === 'manual'
+          ? 'manual file is left unchanged'
+          : 'file was modified locally and is left in place';
     left.push({ path: file.path, reason });
     notices.push({
       kind: 'left-in-place',
@@ -330,7 +336,7 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
     });
   }
 
-  const nextFilesHaveLocalHooks = hasLocalHookFiles(nextFiles.map(file => file.path));
+  const nextFilesHaveLocalHooks = hasLocalHookFiles(nextFiles.map((file) => file.path));
   let nextHooks = manifest.hooks === undefined ? undefined : { ...manifest.hooks };
   if (!nextFilesHaveLocalHooks) {
     nextHooks = undefined;
@@ -339,7 +345,8 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
       if (configured !== null && configured === '.githooks') {
         notices.push({
           kind: 'cleanup-note',
-          message: 'No generated Git hook files remain. If Git still points at .githooks (or leftover local hook files remain), review core.hooksPath and run `git config --unset core.hooksPath` if desired.',
+          message:
+            'No generated Git hook files remain. If Git still points at .githooks (or leftover local hook files remain), review core.hooksPath and run `git config --unset core.hooksPath` if desired.',
         });
       }
     }
@@ -359,17 +366,18 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
 
   let removedPackages: string[] = [];
   if (!hasUnknownRemaining) {
-    const retiredPackages = new Set(retiredCatalogDefs.flatMap(def => def.packages));
-    const remainingPackages = new Set(remainingCatalogDefs.flatMap(def => def.packages));
-    removedPackages = adapter.buildPlan(compatibleFacts).requiredPackages
-      .filter(spec => retiredPackages.has(spec) && !remainingPackages.has(spec));
+    const retiredPackages = new Set(retiredCatalogDefs.flatMap((def) => def.packages));
+    const remainingPackages = new Set(remainingCatalogDefs.flatMap((def) => def.packages));
+    removedPackages = adapter
+      .buildPlan(compatibleFacts)
+      .requiredPackages.filter((spec) => retiredPackages.has(spec) && !remainingPackages.has(spec));
   }
 
   return {
     schemaVersion: 1,
     root,
-    retired: retiredOrdered.map(constraint => constraint.id),
-    constraints: remaining.map(constraint => constraint.id),
+    retired: retiredOrdered.map((constraint) => constraint.id),
+    constraints: remaining.map((constraint) => constraint.id),
     changes: [...changes.values()],
     removed,
     left,

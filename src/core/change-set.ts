@@ -25,7 +25,10 @@ function validateChange(root: string, change: PlannedChange): void {
     );
   }
 
-  if ((change.action === 'update' || change.action === 'delete' || change.action === 'merge') && !exists) {
+  if (
+    (change.action === 'update' || change.action === 'delete' || change.action === 'merge') &&
+    !exists
+  ) {
     throw new HarnessError('file-missing', `Cannot ${change.action} missing file ${change.path}.`);
   }
 
@@ -50,8 +53,8 @@ function validateChange(root: string, change: PlannedChange): void {
   }
 
   if (
-    (change.action === 'create' || change.action === 'update' || change.action === 'merge')
-    && change.content === undefined
+    (change.action === 'create' || change.action === 'update' || change.action === 'merge') &&
+    change.content === undefined
   ) {
     throw new HarnessError('change-invalid', `Change for ${change.path} has no content.`);
   }
@@ -65,7 +68,10 @@ function validateManifestWrite(changeSet: ChangeSet): void {
 
   if (changeSet.command === 'init') {
     if (exists) {
-      throw new HarnessError('already-initialized', `A harness manifest already exists at ${MANIFEST_PATH}.`);
+      throw new HarnessError(
+        'already-initialized',
+        `A harness manifest already exists at ${MANIFEST_PATH}.`,
+      );
     }
     return;
   }
@@ -77,7 +83,10 @@ function validateManifestWrite(changeSet: ChangeSet): void {
     );
   }
   if (!exists) {
-    throw new HarnessError('manifest-missing', `Cannot ${changeSet.command} without ${MANIFEST_PATH}.`);
+    throw new HarnessError(
+      'manifest-missing',
+      `Cannot ${changeSet.command} without ${MANIFEST_PATH}.`,
+    );
   }
 
   const currentHash = sha256(readTextFile(changeSet.root, MANIFEST_PATH));
@@ -95,13 +104,13 @@ function containsPath(parent: string, child: string): boolean {
 }
 
 function validateOutputPaths(changeSet: ChangeSet): void {
-  const paths = changeSet.changes.flatMap(change => {
+  const paths = changeSet.changes.flatMap((change) => {
     if (change.action === 'skip') return [];
     return [change.action === 'merge' ? `${change.path}.new` : change.path];
   });
   if (changeSet.manifest !== undefined) paths.push(MANIFEST_PATH);
 
-  const resolved = paths.map(path => resolveInsideRoot(changeSet.root, path));
+  const resolved = paths.map((path) => resolveInsideRoot(changeSet.root, path));
   for (let left = 0; left < resolved.length; left += 1) {
     for (let right = left + 1; right < resolved.length; right += 1) {
       const leftPath = resolved[left];

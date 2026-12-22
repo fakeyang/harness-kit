@@ -9,11 +9,7 @@ import { sha256 } from '../core/hash.ts';
 import { readManifestSnapshot } from '../core/manifest.ts';
 import { detectProject } from '../core/project.ts';
 import { TOOL_VERSION } from '../core/types.ts';
-import type {
-  ManifestFile,
-  PlannedChange,
-  ProjectManifest,
-} from '../core/types.ts';
+import type { ManifestFile, PlannedChange, ProjectManifest } from '../core/types.ts';
 import { adapterFor } from './helpers.ts';
 
 export interface ResolveTarget {
@@ -50,17 +46,14 @@ export function planResolve(root: string, options: ResolveOptions = {}): Resolve
     packageManager,
   });
 
-  const manifestByPath = new Map(manifest.files.map(file => [file.path, file]));
+  const manifestByPath = new Map(manifest.files.map((file) => [file.path, file]));
   const requested = options.paths === undefined ? undefined : new Set(options.paths);
 
   if (requested !== undefined) {
     for (const path of requested) {
       const file = manifestByPath.get(path);
       if (file === undefined) {
-        throw new HarnessError(
-          'resolve-invalid',
-          `Path is not tracked in the manifest: ${path}.`,
-        );
+        throw new HarnessError('resolve-invalid', `Path is not tracked in the manifest: ${path}.`);
       }
       if (!fileExists(root, `${file.path}.new`)) {
         throw new HarnessError(
@@ -115,7 +108,7 @@ export function planResolve(root: string, options: ResolveOptions = {}): Resolve
     resolvedByPath.set(file.path, { sha256: targetHash, templateVersion });
   }
 
-  const updatedFiles: ManifestFile[] = manifest.files.map(file => {
+  const updatedFiles: ManifestFile[] = manifest.files.map((file) => {
     const resolved = resolvedByPath.get(file.path);
     if (resolved === undefined) return { ...file };
     return {

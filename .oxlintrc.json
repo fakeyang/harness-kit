@@ -1,0 +1,33 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript"],
+  "categories": {
+    "correctness": "error"
+  },
+  "options": {
+    "reportUnusedDisableDirectives": "warn"
+  },
+  "env": {
+    "builtin": true
+  },
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/coverage/**",
+    "**/fixtures/**",
+    "**/.harness/**",
+    "**/.pnpm-store/**"
+  ],
+  "overrides": [
+    {
+      "files": ["src/**/*.ts", "tests/**/*.ts", "scripts/**/*.mjs"],
+      "rules": {
+        "no-debugger": "error",
+        "no-empty": "error",
+        "no-var": "error",
+        "prefer-const": "error",
+        "no-unused-vars": "error"
+      }
+    }
+  ]
+}

@@ -30,13 +30,16 @@ function readPackageJson(root: string): PackageJsonShape | null {
 
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
-    return typeof parsed === 'object' && parsed !== null ? parsed as PackageJsonShape : {};
+    return typeof parsed === 'object' && parsed !== null ? (parsed as PackageJsonShape) : {};
   } catch {
     return {};
   }
 }
 
-function detectPackageManager(root: string, packageJson: PackageJsonShape | null): PackageManagerName | null {
+function detectPackageManager(
+  root: string,
+  packageJson: PackageJsonShape | null,
+): PackageManagerName | null {
   const declared = packageJson?.packageManager?.split('@')[0];
   if (declared === 'pnpm' || declared === 'npm' || declared === 'yarn' || declared === 'bun') {
     return declared;
@@ -83,7 +86,7 @@ function listCiFiles(root: string): string[] {
 
 export function detectProject(root: string): ProjectFacts {
   const packageJson = readPackageJson(root);
-  const existingFiles = KNOWN_CONFIG_FILES.filter(file => existsSync(join(root, file)));
+  const existingFiles = KNOWN_CONFIG_FILES.filter((file) => existsSync(join(root, file)));
 
   return {
     root,

@@ -38,7 +38,7 @@ pnpm run harness -- audit --root fixtures/ts-minimal
 pnpm run harness -- upgrade --root fixtures/ts-minimal
 ```
 
-`pnpm run build` 会把 `src/` 编译到 `dist/`（`npm pack` 会通过 `prepack` 自动执行构建）。作为包安装后可直接使用 `harness-kit` 命令；在仓库内可在 Node 22.18+ 上直接运行 `node src/cli/main.ts`，或构建后运行 `node dist/cli/main.js`。`pnpm run check` 会依次执行类型检查、构建和快速离线测试（包含打包后离线安装并从 `node_modules/.bin` 运行的验证）。`pnpm run test:e2e` 跑真实端到端测试（`tests/e2e.ts`）：安装已提交 fixture 的锁定依赖，并在全新临时项目上分别用 `pnpm` 和 `npm` 实测完整链路（真实安装、selftest、项目级 `checkCommand`、git hook 执行、`audit`）以及子集、`add`、`retire` 生命周期链路，会从 npm registry 下载依赖。CI 将 `pnpm run check` 和 `pnpm run test:e2e` 放在两个并行 job 中运行。
+`pnpm run build` 会把 `src/` 编译到 `dist/`（`npm pack` 会通过 `prepack` 自动执行构建）。作为包安装后可直接使用 `harness-kit` 命令；在仓库内可在 Node 22.18+ 上直接运行 `node src/cli/main.ts`，或构建后运行 `node dist/cli/main.js`。`pnpm run check` 会依次执行 Oxlint、Prettier 格式检查、空白符/末尾换行检查、类型检查、构建和快速离线测试（包含打包后离线安装并从 `node_modules/.bin` 运行的验证）。`pnpm run test:e2e` 跑真实端到端测试（`tests/e2e.ts`）：安装已提交 fixture 的锁定依赖，并在全新临时项目上分别用 `pnpm` 和 `npm` 实测完整链路（真实安装、selftest、项目级 `checkCommand`、git hook 执行、`audit`）以及子集、`add`、`retire` 生命周期链路，会从 npm registry 下载依赖。CI 将 `pnpm run check` 和 `pnpm run test:e2e` 放在两个并行 job 中运行。
 
 在目标项目上按需定制约束：
 

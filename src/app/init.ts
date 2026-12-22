@@ -37,8 +37,6 @@ export interface InitOptions extends SelectionOptions {
   adopt?: boolean;
 }
 
-
-
 export function initializeProject(root: string, options: InitOptions = {}): InitResult {
   if (existsSync(join(root, MANIFEST_PATH))) {
     throw new HarnessError(
@@ -50,7 +48,7 @@ export function initializeProject(root: string, options: InitOptions = {}): Init
   const { facts, adapter, plan, projectPlan } = buildProjectPlan(root, options);
   const adopt = options.adopt === true;
   if (!adopt && projectPlan.conflicts.length > 0) {
-    const paths = projectPlan.conflicts.map(conflict => conflict.path).join(', ');
+    const paths = projectPlan.conflicts.map((conflict) => conflict.path).join(', ');
     throw new HarnessError(
       'init-conflict',
       `Refusing to overwrite existing files: ${paths}. Resolve them, or pass --adopt to keep them unchanged as manual-owned files.`,
@@ -58,15 +56,11 @@ export function initializeProject(root: string, options: InitOptions = {}): Init
   }
 
   const hasLocalHooks = plan.files.some(
-    file => file.path === '.githooks/pre-commit' || file.path === '.githooks/pre-push',
+    (file) => file.path === '.githooks/pre-commit' || file.path === '.githooks/pre-push',
   );
   const installHooksEnabled = options.installHooks !== false && hasLocalHooks;
   const existingHooksPath = facts.hasGit && hasLocalHooks ? configuredHooksPath(root) : null;
-  if (
-    installHooksEnabled
-    && existingHooksPath !== null
-    && existingHooksPath !== '.githooks'
-  ) {
+  if (installHooksEnabled && existingHooksPath !== null && existingHooksPath !== '.githooks') {
     throw new HarnessError(
       'hooks-conflict',
       `Git core.hooksPath is already ${existingHooksPath}. Use --no-hooks to keep it unchanged and integrate the generated hooks explicitly.`,
@@ -74,7 +68,7 @@ export function initializeProject(root: string, options: InitOptions = {}): Init
   }
 
   const packageManager = facts.packageManager ?? 'npm';
-  const constraints = plan.constraints.map(constraint => manifestConstraint(constraint));
+  const constraints = plan.constraints.map((constraint) => manifestConstraint(constraint));
   const context = renderContext(root, facts.name, packageManager, constraints);
 
   const changes: PlannedChange[] = [];
@@ -90,7 +84,10 @@ export function initializeProject(root: string, options: InitOptions = {}): Init
         continue;
       }
       if (!adopt) {
-        throw new HarnessError('init-conflict', `Refusing to overwrite existing file: ${file.path}`);
+        throw new HarnessError(
+          'init-conflict',
+          `Refusing to overwrite existing file: ${file.path}`,
+        );
       }
       const template = adapter.template(file.templateId);
       if (template === undefined) {
@@ -156,37 +153,40 @@ export function initializeProject(root: string, options: InitOptions = {}): Init
     },
   });
 
-  applyChangeSet({
-    schemaVersion: 1,
-    command: 'init',
-    root,
-    changes,
-    manifest,
-  }, {
-    beforeManifestWrite: () => {
-      if (!facts.hasGit || !installHooksEnabled || hooksInstalled) return;
-
-      try {
-        hooksInstalled = installHooks(root);
-      } catch (error) {
-        if (!(error instanceof HarnessError)) throw error;
-        warnings.push(error.message);
-      }
-      manifest.hooks = { path: '.githooks', installed: hooksInstalled };
-      if (!hooksInstalled && !warnings.some(warning => warning.includes('core.hooksPath'))) {
-        warnings.push('Could not set core.hooksPath to .githooks. Run git config manually.');
-      }
+  applyChangeSet(
+    {
+      schemaVersion: 1,
+      command: 'init',
+      root,
+      changes,
+      manifest,
     },
-  });
+    {
+      beforeManifestWrite: () => {
+        if (!facts.hasGit || !installHooksEnabled || hooksInstalled) return;
+
+        try {
+          hooksInstalled = installHooks(root);
+        } catch (error) {
+          if (!(error instanceof HarnessError)) throw error;
+          warnings.push(error.message);
+        }
+        manifest.hooks = { path: '.githooks', installed: hooksInstalled };
+        if (!hooksInstalled && !warnings.some((warning) => warning.includes('core.hooksPath'))) {
+          warnings.push('Could not set core.hooksPath to .githooks. Run git config manually.');
+        }
+      },
+    },
+  );
 
   return {
     schemaVersion: 1,
     root,
     manifestPath: MANIFEST_PATH,
-    files: changes.map(change => change.path),
+    files: changes.map((change) => change.path),
     skipped,
     adopted,
-    constraints: constraints.map(constraint => constraint.id),
+    constraints: constraints.map((constraint) => constraint.id),
     requiredPackages: plan.requiredPackages,
     installCommand: projectPlan.installCommand,
     hooks: {

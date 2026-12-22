@@ -32,7 +32,15 @@ interface CliOptions {
 }
 
 const COMMANDS = new Set([
-  'inspect', 'plan', 'init', 'add', 'retire', 'selftest', 'audit', 'upgrade', 'resolve',
+  'inspect',
+  'plan',
+  'init',
+  'add',
+  'retire',
+  'selftest',
+  'audit',
+  'upgrade',
+  'resolve',
 ]);
 const LIST_FLAG_FIELDS = {
   '--constraints': 'constraints',
@@ -42,7 +50,10 @@ const LIST_FLAG_FIELDS = {
 } as const;
 
 function splitList(raw: string): string[] {
-  return raw.split(',').map(item => item.trim()).filter(item => item.length > 0);
+  return raw
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
 }
 
 function applyListFlag(
@@ -127,8 +138,9 @@ function parseArgs(argv: string[]): CliOptions {
       continue;
     }
 
-    const listFlag = (Object.keys(LIST_FLAG_FIELDS) as Array<keyof typeof LIST_FLAG_FIELDS>)
-      .find(flag => argument === flag || argument.startsWith(`${flag}=`));
+    const listFlag = (Object.keys(LIST_FLAG_FIELDS) as Array<keyof typeof LIST_FLAG_FIELDS>).find(
+      (flag) => argument === flag || argument.startsWith(`${flag}=`),
+    );
     if (listFlag !== undefined) {
       const raw = argument === listFlag ? argv[index + 1] : argument.slice(listFlag.length + 1);
       if (raw === undefined || raw.startsWith('-')) {
@@ -173,11 +185,13 @@ function parseArgs(argv: string[]): CliOptions {
         options.errors.push(`${label} is only valid with ${allowed.join(' or ')}.`);
       }
     };
-    checkAllowed(
-      options.constraints.length > 0,
-      '--constraints',
-      ['plan', 'init', 'add', 'retire', 'selftest'],
-    );
+    checkAllowed(options.constraints.length > 0, '--constraints', [
+      'plan',
+      'init',
+      'add',
+      'retire',
+      'selftest',
+    ]);
     checkAllowed(options.exclude.length > 0, '--exclude', ['plan', 'init']);
     checkAllowed(options.preset !== undefined, '--preset', ['plan', 'init']);
     checkAllowed(options.report.length > 0, '--report', ['plan', 'init', 'add']);
@@ -265,11 +279,13 @@ function planText(result: ReturnType<typeof buildProjectPlan>['projectPlan']): s
     ...(result.initialized ? ['Manifest: already initialized (tracked files shown as skip)'] : []),
     '',
     'Constraints:',
-    ...result.constraints.map(constraint =>
-      `  - ${constraint.id}: ${constraint.title}${constraint.mode === 'enforce' ? '' : ` [${constraint.mode}]`}`),
+    ...result.constraints.map(
+      (constraint) =>
+        `  - ${constraint.id}: ${constraint.title}${constraint.mode === 'enforce' ? '' : ` [${constraint.mode}]`}`,
+    ),
     '',
     'Planned files:',
-    ...result.files.map(file => `  - [${file.action}] ${file.path} (${file.ownership})`),
+    ...result.files.map((file) => `  - [${file.action}] ${file.path} (${file.ownership})`),
     '',
     `Required packages: ${result.requiredPackages.join(', ') || 'none'}`,
     `Install: ${result.installCommand ?? 'n/a'}`,
@@ -280,7 +296,9 @@ function planText(result: ReturnType<typeof buildProjectPlan>['projectPlan']): s
     for (const conflict of result.conflicts) {
       lines.push(`  - ${conflict.path}: ${conflict.reason}`);
     }
-    lines.push('  Hint: pass --adopt to init to keep conflicting files unchanged as manual-owned files.');
+    lines.push(
+      '  Hint: pass --adopt to init to keep conflicting files unchanged as manual-owned files.',
+    );
   }
 
   return `${lines.join('\n')}\n`;
@@ -317,7 +335,9 @@ function selftestLines(results: ReturnType<typeof runSelftests>): string[] {
     lines.push(`${result.passed ? 'PASS' : 'FAIL'} ${result.constraintId} (${result.mode})`);
     if (!result.passed) {
       for (const check of result.checks) {
-        lines.push(`  - ${check.passed ? 'PASS' : 'FAIL'} ${check.label} (exit ${check.exitCode ?? 'n/a'})`);
+        lines.push(
+          `  - ${check.passed ? 'PASS' : 'FAIL'} ${check.label} (exit ${check.exitCode ?? 'n/a'})`,
+        );
         if (check.output.length > 0) {
           lines.push(`    ${check.output.split('\n').slice(0, 8).join('\n    ')}`);
         }
@@ -337,7 +357,7 @@ function auditText(report: ReturnType<typeof auditProject>): string {
     `Errors: ${report.summary.errors}, warnings: ${report.summary.warnings}, info: ${report.summary.info}`,
   ];
   for (const severity of ['error', 'warning', 'info'] as const) {
-    const group = report.findings.filter(finding => finding.severity === severity);
+    const group = report.findings.filter((finding) => finding.severity === severity);
     if (group.length === 0) continue;
     lines.push('', `${severity.toUpperCase()}S:`);
     for (const finding of group) {
@@ -382,9 +402,14 @@ function upgradeText(
   }
 
   if (applied !== null) {
-    lines.push('', `Applied ${applied.applied.length} file update(s), ${applied.sidecars.length} merge sidecar(s).`);
+    lines.push(
+      '',
+      `Applied ${applied.applied.length} file update(s), ${applied.sidecars.length} merge sidecar(s).`,
+    );
     for (const sidecar of applied.sidecars) {
-      lines.push(`  - ${sidecar.path} (review and merge into ${sidecar.target}, then run resolve --apply)`);
+      lines.push(
+        `  - ${sidecar.path} (review and merge into ${sidecar.target}, then run resolve --apply)`,
+      );
     }
   } else if (plan.changes.length > 0 || plan.manifest !== undefined) {
     lines.push('', 'Dry run. Re-run with --apply to write the planned changes.');
@@ -407,7 +432,9 @@ function resolveText(
   } else {
     lines.push(`Merge resolution plan for ${plan.root}:`);
     for (const target of plan.targets) {
-      lines.push(`  - ${target.path} (from ${target.sidecarPath}, template version ${target.templateVersion})`);
+      lines.push(
+        `  - ${target.path} (from ${target.sidecarPath}, template version ${target.templateVersion})`,
+      );
     }
   }
 
@@ -421,7 +448,7 @@ function resolveText(
     lines.push(
       `Audit after resolve: ${applied.audit.summary.errors} error(s), ${applied.audit.summary.warnings} warning(s), ${applied.audit.summary.info} info.`,
     );
-    for (const finding of applied.audit.findings.filter(f => f.severity === 'error')) {
+    for (const finding of applied.audit.findings.filter((f) => f.severity === 'error')) {
       const location = finding.path === undefined ? '' : ` [${finding.path}]`;
       lines.push(`  - ${finding.code}${location}: ${finding.message}`);
     }
@@ -437,7 +464,10 @@ function resolveText(
 
 function appendAuditAndSelftestLines(
   lines: string[],
-  appliedAudit: { summary: { errors: number; warnings: number; info: number }; findings: Array<{ severity: string; code: string; path?: string; message: string }> },
+  appliedAudit: {
+    summary: { errors: number; warnings: number; info: number };
+    findings: Array<{ severity: string; code: string; path?: string; message: string }>;
+  },
   selftests: ReturnType<typeof runSelftests> | null,
   label: string,
 ): void {
@@ -445,7 +475,7 @@ function appendAuditAndSelftestLines(
     '',
     `Audit after ${label}: ${appliedAudit.summary.errors} error(s), ${appliedAudit.summary.warnings} warning(s), ${appliedAudit.summary.info} info.`,
   );
-  for (const finding of appliedAudit.findings.filter(f => f.severity === 'error')) {
+  for (const finding of appliedAudit.findings.filter((f) => f.severity === 'error')) {
     const location = finding.path === undefined ? '' : ` [${finding.path}]`;
     lines.push(`  - ${finding.code}${location}: ${finding.message}`);
   }
@@ -470,8 +500,10 @@ function addText(
       lines.push(`  - [${change.action}] ${change.path}: ${change.reason}`);
     }
   }
-  if (plan.skipped.length > 0) lines.push(`Skipped existing seeded files: ${plan.skipped.join(', ')}`);
-  if (plan.adopted.length > 0) lines.push(`Adopted existing files (manual): ${plan.adopted.join(', ')}`);
+  if (plan.skipped.length > 0)
+    lines.push(`Skipped existing seeded files: ${plan.skipped.join(', ')}`);
+  if (plan.adopted.length > 0)
+    lines.push(`Adopted existing files (manual): ${plan.adopted.join(', ')}`);
   for (const warning of plan.warnings) lines.push(`Warning: ${warning}`);
   if (plan.missingPackages.length > 0 && plan.installCommand !== null) {
     lines.push(`Install missing required packages: ${plan.installCommand}`);
@@ -481,7 +513,7 @@ function addText(
 
   if (applied !== null) {
     appendAuditAndSelftestLines(lines, applied.audit, selftests, 'add');
-    for (const warning of applied.warnings.filter(w => !plan.warnings.includes(w))) {
+    for (const warning of applied.warnings.filter((w) => !plan.warnings.includes(w))) {
       lines.push(`Warning: ${warning}`);
     }
   } else {
@@ -517,7 +549,10 @@ function retireText(
     for (const notice of plan.notices) lines.push(`  - ${notice.message}`);
   }
   if (plan.removedPackages.length > 0) {
-    lines.push('', `No longer required by remaining constraints (remove manually if unused): ${plan.removedPackages.join(', ')}`);
+    lines.push(
+      '',
+      `No longer required by remaining constraints (remove manually if unused): ${plan.removedPackages.join(', ')}`,
+    );
   }
 
   if (applied !== null) {
@@ -581,18 +616,19 @@ function main(): void {
           installHooks: options.installHooks,
           adopt: options.adopt,
         });
-        const applied = options.apply ? applyAdd(plan, { installHooks: options.installHooks }) : null;
-        const selftests = options.selftest && applied !== null
-          ? runSelftests(options.root, plan.added)
+        const applied = options.apply
+          ? applyAdd(plan, { installHooks: options.installHooks })
           : null;
+        const selftests =
+          options.selftest && applied !== null ? runSelftests(options.root, plan.added) : null;
         if (options.json) {
           printJson({ plan, applied, selftest: selftests });
         } else {
           process.stdout.write(addText(plan, applied, selftests));
         }
         if (
-          (applied !== null && applied.audit.summary.errors > 0)
-          || (selftests !== null && selftests.some(result => !result.passed))
+          (applied !== null && applied.audit.summary.errors > 0) ||
+          (selftests !== null && selftests.some((result) => !result.passed))
         ) {
           process.exitCode = 1;
         }
@@ -601,17 +637,15 @@ function main(): void {
       case 'retire': {
         const plan = planRetire(options.root, { constraints: options.constraints });
         const applied = options.apply ? applyRetire(plan) : null;
-        const selftests = options.selftest && applied !== null
-          ? runSelftests(options.root)
-          : null;
+        const selftests = options.selftest && applied !== null ? runSelftests(options.root) : null;
         if (options.json) {
           printJson({ plan, applied, selftest: selftests });
         } else {
           process.stdout.write(retireText(plan, applied, selftests));
         }
         if (
-          (applied !== null && applied.audit.summary.errors > 0)
-          || (selftests !== null && selftests.some(result => !result.passed))
+          (applied !== null && applied.audit.summary.errors > 0) ||
+          (selftests !== null && selftests.some((result) => !result.passed))
         ) {
           process.exitCode = 1;
         }
@@ -624,7 +658,7 @@ function main(): void {
         );
         if (options.json) printJson(results);
         else process.stdout.write(selftestText(results));
-        if (results.some(result => !result.passed)) {
+        if (results.some((result) => !result.passed)) {
           process.exitCode = 1;
         }
         break;
@@ -641,15 +675,13 @@ function main(): void {
       case 'upgrade': {
         const plan = planUpgrade(options.root);
         const applied = options.apply ? applyUpgrade(plan) : null;
-        const selftests = options.selftest && applied !== null
-          ? runSelftests(options.root)
-          : null;
+        const selftests = options.selftest && applied !== null ? runSelftests(options.root) : null;
         if (options.json) {
           printJson({ plan, applied, selftest: selftests });
         } else {
           process.stdout.write(upgradeText(plan, applied, selftests));
         }
-        if (selftests !== null && selftests.some(result => !result.passed)) {
+        if (selftests !== null && selftests.some((result) => !result.passed)) {
           process.exitCode = 1;
         }
         break;

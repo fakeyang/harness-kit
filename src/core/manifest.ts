@@ -1,12 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { resolveInsideRoot } from './paths.ts';
-import {
-  MANIFEST_PATH,
-  MANIFEST_SCHEMA_VERSION,
-  TOOL_NAME,
-  TOOL_VERSION,
-} from './types.ts';
+import { MANIFEST_PATH, MANIFEST_SCHEMA_VERSION, TOOL_NAME, TOOL_VERSION } from './types.ts';
 import type {
   ManifestConstraint,
   ManifestFile,
@@ -22,13 +17,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(item => typeof item === 'string');
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
 
 function isCommand(value: unknown): value is string[] {
-  return isStringArray(value)
-    && value.length > 0
-    && value.every(item => item.trim().length > 0);
+  return isStringArray(value) && value.length > 0 && value.every((item) => item.trim().length > 0);
 }
 
 function isOwnership(value: unknown): value is Ownership {
@@ -36,18 +29,30 @@ function isOwnership(value: unknown): value is Ownership {
 }
 
 const CONSTRAINT_CATEGORIES = new Set([
-  'lint', 'format', 'typecheck', 'test', 'coverage', 'architecture',
-  'style', 'docs', 'snapshot', 'performance', 'compatibility', 'security',
+  'lint',
+  'format',
+  'typecheck',
+  'test',
+  'coverage',
+  'architecture',
+  'style',
+  'docs',
+  'snapshot',
+  'performance',
+  'compatibility',
+  'security',
 ]);
 const CONSTRAINT_STAGES = new Set(['pre-commit', 'pre-push', 'ci']);
 const STACK_NAMES = new Set(['typescript-node', 'python', 'unknown']);
 const PACKAGE_MANAGERS = new Set(['pnpm', 'npm', 'yarn', 'bun']);
 
 function isRelativePath(value: string): boolean {
-  return value.length > 0
-    && value.trim() === value
-    && !isAbsolute(value)
-    && !value.split(/[\\/]/).includes('..');
+  return (
+    value.length > 0 &&
+    value.trim() === value &&
+    !isAbsolute(value) &&
+    !value.split(/[\\/]/).includes('..')
+  );
 }
 
 function validateSelftest(value: unknown): SelftestSpec {
@@ -56,7 +61,10 @@ function validateSelftest(value: unknown): SelftestSpec {
   }
 
   if (value.command !== undefined && !isCommand(value.command)) {
-    throw new HarnessError('manifest-invalid', 'Selftest command must be a non-empty command array.');
+    throw new HarnessError(
+      'manifest-invalid',
+      'Selftest command must be a non-empty command array.',
+    );
   }
   if (value.positiveArgs !== undefined && !isStringArray(value.positiveArgs)) {
     throw new HarnessError('manifest-invalid', 'Selftest positiveArgs must be a string array.');
@@ -65,10 +73,13 @@ function validateSelftest(value: unknown): SelftestSpec {
     throw new HarnessError('manifest-invalid', 'Selftest negativeArgs must be a string array.');
   }
   if (
-    value.negativeMustContain !== undefined
-    && (typeof value.negativeMustContain !== 'string' || value.negativeMustContain.trim().length === 0)
+    value.negativeMustContain !== undefined &&
+    (typeof value.negativeMustContain !== 'string' || value.negativeMustContain.trim().length === 0)
   ) {
-    throw new HarnessError('manifest-invalid', 'Selftest negativeMustContain must be a non-empty string.');
+    throw new HarnessError(
+      'manifest-invalid',
+      'Selftest negativeMustContain must be a non-empty string.',
+    );
   }
 
   return {
@@ -76,7 +87,9 @@ function validateSelftest(value: unknown): SelftestSpec {
     ...(value.command === undefined ? {} : { command: value.command }),
     ...(value.positiveArgs === undefined ? {} : { positiveArgs: value.positiveArgs }),
     ...(value.negativeArgs === undefined ? {} : { negativeArgs: value.negativeArgs }),
-    ...(value.negativeMustContain === undefined ? {} : { negativeMustContain: value.negativeMustContain }),
+    ...(value.negativeMustContain === undefined
+      ? {}
+      : { negativeMustContain: value.negativeMustContain }),
   };
 }
 
@@ -86,18 +99,21 @@ function validateConstraint(value: unknown): ManifestConstraint {
   }
 
   if (
-    typeof value.id !== 'string'
-    || value.id.trim().length === 0
-    || typeof value.title !== 'string'
-    || typeof value.category !== 'string'
-    || !CONSTRAINT_CATEGORIES.has(value.category)
-    || !isStringArray(value.stages)
-    || !value.stages.every(stage => CONSTRAINT_STAGES.has(stage))
-    || (value.mode !== 'report' && value.mode !== 'ratchet' && value.mode !== 'enforce')
-    || !isCommand(value.checkCommand)
-    || typeof value.remediation !== 'string'
+    typeof value.id !== 'string' ||
+    value.id.trim().length === 0 ||
+    typeof value.title !== 'string' ||
+    typeof value.category !== 'string' ||
+    !CONSTRAINT_CATEGORIES.has(value.category) ||
+    !isStringArray(value.stages) ||
+    !value.stages.every((stage) => CONSTRAINT_STAGES.has(stage)) ||
+    (value.mode !== 'report' && value.mode !== 'ratchet' && value.mode !== 'enforce') ||
+    !isCommand(value.checkCommand) ||
+    typeof value.remediation !== 'string'
   ) {
-    throw new HarnessError('manifest-invalid', 'Constraint entry is missing required fields or has invalid enum values.');
+    throw new HarnessError(
+      'manifest-invalid',
+      'Constraint entry is missing required fields or has invalid enum values.',
+    );
   }
 
   return {
@@ -118,12 +134,12 @@ function validateFile(value: unknown): ManifestFile {
   }
 
   if (
-    typeof value.path !== 'string'
-    || !isRelativePath(value.path)
-    || typeof value.templateId !== 'string'
-    || typeof value.templateVersion !== 'number'
-    || !isOwnership(value.ownership)
-    || typeof value.sha256 !== 'string'
+    typeof value.path !== 'string' ||
+    !isRelativePath(value.path) ||
+    typeof value.templateId !== 'string' ||
+    typeof value.templateVersion !== 'number' ||
+    !isOwnership(value.ownership) ||
+    typeof value.sha256 !== 'string'
   ) {
     throw new HarnessError('manifest-invalid', 'File entry is missing required fields.');
   }
@@ -151,30 +167,34 @@ export function validateManifest(value: unknown): ProjectManifest {
   }
 
   if (!isRecord(value.generator) || !isRecord(value.project)) {
-    throw new HarnessError('manifest-invalid', 'Manifest is missing generator or project metadata.');
+    throw new HarnessError(
+      'manifest-invalid',
+      'Manifest is missing generator or project metadata.',
+    );
   }
 
   if (
-    typeof value.generator.name !== 'string'
-    || typeof value.generator.version !== 'string'
-    || typeof value.project.name !== 'string'
-    || typeof value.project.stack !== 'string'
-    || !STACK_NAMES.has(value.project.stack)
-    || (value.project.packageManager !== null
-      && (typeof value.project.packageManager !== 'string' || !PACKAGE_MANAGERS.has(value.project.packageManager)))
-    || typeof value.preset !== 'string'
-    || !Array.isArray(value.constraints)
-    || !Array.isArray(value.files)
+    typeof value.generator.name !== 'string' ||
+    typeof value.generator.version !== 'string' ||
+    typeof value.project.name !== 'string' ||
+    typeof value.project.stack !== 'string' ||
+    !STACK_NAMES.has(value.project.stack) ||
+    (value.project.packageManager !== null &&
+      (typeof value.project.packageManager !== 'string' ||
+        !PACKAGE_MANAGERS.has(value.project.packageManager))) ||
+    typeof value.preset !== 'string' ||
+    !Array.isArray(value.constraints) ||
+    !Array.isArray(value.files)
   ) {
     throw new HarnessError('manifest-invalid', 'Manifest has invalid top-level fields.');
   }
 
   const constraints = value.constraints.map(validateConstraint);
   const files = value.files.map(validateFile);
-  if (new Set(constraints.map(c => c.id)).size !== constraints.length) {
+  if (new Set(constraints.map((c) => c.id)).size !== constraints.length) {
     throw new HarnessError('manifest-invalid', 'Manifest contains duplicate constraint ids.');
   }
-  if (new Set(files.map(file => file.path)).size !== files.length) {
+  if (new Set(files.map((file) => file.path)).size !== files.length) {
     throw new HarnessError('manifest-invalid', 'Manifest contains duplicate file paths.');
   }
 
@@ -194,11 +214,11 @@ export function validateManifest(value: unknown): ProjectManifest {
     files,
     ...(isRecord(value.hooks) && typeof value.hooks.path === 'string'
       ? {
-        hooks: {
-          path: value.hooks.path,
-          installed: value.hooks.installed === true,
-        },
-      }
+          hooks: {
+            path: value.hooks.path,
+            installed: value.hooks.installed === true,
+          },
+        }
       : {}),
   };
 }
@@ -213,14 +233,20 @@ export function readManifestSnapshot(root: string): ManifestSnapshot {
   try {
     content = readFileSync(resolveInsideRoot(root, MANIFEST_PATH), 'utf8');
   } catch {
-    throw new HarnessError('manifest-missing', `No harness manifest found at ${MANIFEST_PATH}. Run init first.`);
+    throw new HarnessError(
+      'manifest-missing',
+      `No harness manifest found at ${MANIFEST_PATH}. Run init first.`,
+    );
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(content);
   } catch {
-    throw new HarnessError('manifest-invalid', `The harness manifest at ${MANIFEST_PATH} is not valid JSON.`);
+    throw new HarnessError(
+      'manifest-invalid',
+      `The harness manifest at ${MANIFEST_PATH} is not valid JSON.`,
+    );
   }
 
   return { manifest: validateManifest(parsed), sha256: sha256(content) };
@@ -235,7 +261,11 @@ export function manifestText(manifest: ProjectManifest): string {
 }
 
 export function newManifest(input: {
-  project: { name: string; stack: ProjectManifest['project']['stack']; packageManager: ProjectManifest['project']['packageManager'] };
+  project: {
+    name: string;
+    stack: ProjectManifest['project']['stack'];
+    packageManager: ProjectManifest['project']['packageManager'];
+  };
   preset: string;
   constraints: ManifestConstraint[];
   files: ManifestFile[];

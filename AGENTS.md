@@ -8,8 +8,12 @@ Use `pnpm` (lockfile: `pnpm-lock.yaml`, CI uses pnpm 12.6.0) and Node.js >=22.18
 
 ```sh
 pnpm install
-pnpm run check    # typecheck + build + fast offline unit tests; required before finishing work
-pnpm run test:e2e # real E2E: builds dist, installs fixture/temp project deps from registry, runs real selftests (pnpm + npm + subset). Needs network (~2-5 min); CI runs it in the parallel `e2e` job
+pnpm run check    # oxlint + prettier check + whitespace check + typecheck + build + fast offline unit tests; required before finishing work
+pnpm run lint     # oxlint --config .oxlintrc.json . (always keep --config so nested fixture configs are not merged)
+pnpm run format   # prettier --write on src/, tests/, scripts/, .github/workflows/ and root config JSON
+pnpm run format:check
+pnpm run check:whitespace # scripts/check-whitespace.mjs: no trailing whitespace, LF only, final newline
+pnpm run test:e2e # real E2E: builds dist, installs fixture/temp project deps from registry, runs real selftests (pnpm + npm + subset/add/retire). Needs network (~2-5 min); CI runs it in the parallel `e2e` job
 pnpm run typecheck
 pnpm run build    # compile src/ to dist/ with tsconfig.build.json
 pnpm test
@@ -24,7 +28,8 @@ node src/cli/main.ts audit --root fixtures/ts-minimal
 node src/cli/main.ts selftest --root fixtures/ts-minimal
 ```
 
-- The repo root does not run Oxlint or Prettier on itself. Do not run `init` at the repo root unless intentionally adopting harness-kit on this repository.
+- The repo root dogfoods a selected subset directly through `package.json` scripts rather than through an initialized `.harness/` manifest: Oxlint (including `no-empty` for empty catch blocks, `no-debugger`, and `correctness` rules), Prettier, and `scripts/check-whitespace.mjs` run inside `pnpm run check`. Root stays on `typescript@^7.1.2`, so do not copy the generated `check-no-empty-catch.mjs` (it requires the TypeScript 6 compiler API) into the root.
+- `fixtures/` is excluded from root Oxlint and Prettier configs because committed fixtures contain intentional anti-patterns and generated target files. Do not run `init` at the repo root.
 - `tests/harness-kit.test.ts` (`pnpm test`) is fast and offline; its selftests use small stub scripts and do not replace real-tool verification. `tests/e2e.ts` (`pnpm run test:e2e`) exercises the built `dist/cli/main.js` with real package installs, real selftests, real project `checkCommand`s, and real git hook execution. Note: `tests/*.test.ts` glob intentionally excludes `tests/e2e.ts`.
 - `node:test` suites create temporary directories in the OS temp dir and clean them up. When manually testing `init` in a throwaway Git checkout, pass `--no-hooks` so `git config core.hooksPath` is not modified.
 
@@ -32,7 +37,16 @@ node src/cli/main.ts selftest --root fixtures/ts-minimal
 
 - Do local development on branch `fakeyang` (never commit directly to local `master`).
 - When development is complete and `pnpm run check` (plus `pnpm run test:e2e` when relevant) passes: commit on `fakeyang`, push to `origin fakeyang` (`git push -u origin fakeyang`), and open a pull request from `fakeyang` into `master`.
-- Only commit or push when the user explicitly asks.
+- Only commit or push when the user explicitly asks (or follows the user's standing fakeyang-branch workflow instruction for an authorized development task).
+- Never push with raw `--force`; if a force push is ever needed, use `--force-with-lease`. Keep unrelated changes in separate pull requests.
+- `master` branch protection requires a pull request and green `checks` and `e2e` status checks (approving reviews are not required). Merge to `master` only after CI is green and the user approves merging.
+
+## Verification and documentation discipline
+
+- Report only checks you actually ran in this session; never report unrun or failing commands as passing. State plainly what remains unverified.
+- Use focused checks while iterating. Before finishing an implementation task, `pnpm run check` must pass; also run `pnpm run test:e2e` whenever changing templates, constraints, hooks/CI wiring, `packageManager` commands, manifest rules, or `init`/`add`/`retire`/`selftest`/`audit`/`upgrade`/`resolve` behavior.
+- Keep code, docs, and skill instructions in sync in the same change: CLI flags, manifest fields/validation, ownership or sidecar semantics, hook/CI rendering, and command behavior changes must update the matching files in `docs/` (`manifest.md`, `upgrade.md`, `lifecycle.md`, `architecture.md`), `README.md`, `README.zh-CN.md`, and `skill/SKILL.md` when affected. Record breaking changes and user migration steps in `docs/upgrade.md`.
+- Do not upgrade dependency major versions or add new dependencies without checking whether an existing dependency already covers the need, and report new dependencies to the user.
 
 ## Runtime and module rules
 

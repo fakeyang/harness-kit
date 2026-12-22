@@ -3,10 +3,14 @@ import type { ConstraintMode, ConstraintStage } from '../core/types.ts';
 
 export function stageFile(stage: ConstraintStage): string {
   switch (stage) {
-    case 'pre-commit': return '.githooks/pre-commit';
-    case 'pre-push': return '.githooks/pre-push';
-    case 'ci': return '.github/workflows/ci.yml';
-    default: throw new HarnessError('stage-invalid', `Unknown constraint stage: ${String(stage)}`);
+    case 'pre-commit':
+      return '.githooks/pre-commit';
+    case 'pre-push':
+      return '.githooks/pre-push';
+    case 'ci':
+      return '.github/workflows/ci.yml';
+    default:
+      throw new HarnessError('stage-invalid', `Unknown constraint stage: ${String(stage)}`);
   }
 }
 
@@ -38,7 +42,10 @@ function stepHasContinueOnError(lines: string[], runIndex: number): boolean {
 
     const currentIndent = indentation(line);
     if (currentIndent < keyIndent || trimmed.startsWith('- ')) break;
-    if (currentIndent === keyIndent && withoutTrailingComment(trimmed) === 'continue-on-error: true') {
+    if (
+      currentIndent === keyIndent &&
+      withoutTrailingComment(trimmed) === 'continue-on-error: true'
+    ) {
       return true;
     }
   }
