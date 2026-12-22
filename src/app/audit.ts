@@ -35,6 +35,60 @@ function packageName(spec: string): string {
   return separator > 0 ? spec.slice(0, separator) : spec;
 }
 
+function withoutTrailingComment(line: string): string {
+  return line.replace(/\s+#.*$/, '').trim();
+}
+
+function hasShellContinuation(line: string): boolean {
+  let backslashes = 0;
+  for (let index = line.length - 1; index >= 0 && line[index] === '\\'; index -= 1) {
+    backslashes += 1;
+  }
+  return backslashes % 2 === 1;
+}
+
+function indentation(line: string): number {
+  return line.length - line.trimStart().length;
+}
+
+function hasActiveWiring(content: string, expected: string, stage: ConstraintStage): boolean {
+  let shellContinuation = false;
+  let blockScalarIndent: number | undefined;
+
+  for (const line of content.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    const currentIndent = indentation(line);
+
+    if (blockScalarIndent !== undefined) {
+      if (trimmed.length === 0 || currentIndent > blockScalarIndent) continue;
+      blockScalarIndent = undefined;
+    }
+
+    if (stage !== 'ci') {
+      if (shellContinuation) {
+        shellContinuation = hasShellContinuation(line);
+        continue;
+      }
+      if (trimmed.length === 0 || trimmed.startsWith('#')) continue;
+
+      shellContinuation = hasShellContinuation(line);
+      if (withoutTrailingComment(trimmed) === expected) return true;
+      continue;
+    }
+
+    if (trimmed.length === 0 || trimmed.startsWith('#')) continue;
+    if (/^(?:-\s+)?run:\s*[|>](?:[+-][1-9]?|[1-9][+-]?)?\s*(?:#.*)?$/.test(trimmed)) {
+      blockScalarIndent = currentIndent;
+      continue;
+    }
+
+    const runStep = trimmed.match(/^(?:-\s+)?run:\s*(.*)$/);
+    if (runStep?.[1] !== undefined && withoutTrailingComment(runStep[1]) === expected) return true;
+  }
+
+  return false;
+}
+
 function checkWiring(root: string, manifest: ProjectManifest, findings: AuditFinding[]): void {
   for (const constraint of manifest.constraints) {
     const expected = commandToText(constraint.checkCommand);
@@ -53,12 +107,12 @@ function checkWiring(root: string, manifest: ProjectManifest, findings: AuditFin
       }
 
       const content = readTextFile(root, file);
-      if (!content.includes(expected)) {
+      if (!hasActiveWiring(content, expected, stage)) {
         addFinding(
           findings,
           'error',
           'wiring-not-found',
-          `${constraint.id} is not wired into ${stage}: ${file} does not contain "${expected}".`,
+          `${constraint.id} is not wired into ${stage}: ${file} does not actively run "${expected}".`,
           { path: file, constraintId: constraint.id },
         );
       }

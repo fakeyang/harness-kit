@@ -1,4 +1,5 @@
 import { existsSync, unlinkSync } from 'node:fs';
+import { isAbsolute, relative, sep } from 'node:path';
 import { HarnessError } from './errors.ts';
 import { readTextFile, writeTextFile } from './files.ts';
 import { sha256 } from './hash.ts';
@@ -24,11 +25,11 @@ function validateChange(root: string, change: PlannedChange): void {
     );
   }
 
-  if ((change.action === 'update' || change.action === 'delete') && !exists) {
+  if ((change.action === 'update' || change.action === 'delete' || change.action === 'merge') && !exists) {
     throw new HarnessError('file-missing', `Cannot ${change.action} missing file ${change.path}.`);
   }
 
-  if (change.action === 'update' || change.action === 'delete') {
+  if (change.action === 'update' || change.action === 'delete' || change.action === 'merge') {
     const currentHash = sha256(readTextFile(root, change.path));
     if (change.expectedHash !== currentHash) {
       throw new HarnessError(
@@ -39,10 +40,8 @@ function validateChange(root: string, change: PlannedChange): void {
   }
 
   if (change.action === 'merge') {
-    if (!exists) {
-      throw new HarnessError('file-missing', `Cannot merge a missing file: ${change.path}.`);
-    }
-    if (existsSync(`${target}.new`)) {
+    const sidecar = resolveInsideRoot(root, `${change.path}.new`);
+    if (existsSync(sidecar)) {
       throw new HarnessError('merge-sidecar-exists', `Merge sidecar already exists: ${change.path}.new`);
     }
   }
@@ -55,7 +54,68 @@ function validateChange(root: string, change: PlannedChange): void {
   }
 }
 
-export function applyChangeSet(changeSet: ChangeSet): ApplyResult {
+function validateManifestWrite(changeSet: ChangeSet): void {
+  if (changeSet.manifest === undefined) return;
+
+  const target = resolveInsideRoot(changeSet.root, MANIFEST_PATH);
+  const exists = existsSync(target);
+
+  if (changeSet.command === 'init') {
+    if (exists) {
+      throw new HarnessError('already-initialized', `A harness manifest already exists at ${MANIFEST_PATH}.`);
+    }
+    return;
+  }
+
+  if (changeSet.expectedManifestHash === undefined) {
+    throw new HarnessError('change-invalid', 'An upgrade must record the expected manifest hash.');
+  }
+  if (!exists) {
+    throw new HarnessError('manifest-missing', `Cannot upgrade without ${MANIFEST_PATH}.`);
+  }
+
+  const currentHash = sha256(readTextFile(changeSet.root, MANIFEST_PATH));
+  if (currentHash !== changeSet.expectedManifestHash) {
+    throw new HarnessError(
+      'manifest-modified',
+      'The manifest changed after the upgrade was planned. Re-run upgrade before applying it.',
+    );
+  }
+}
+
+function containsPath(parent: string, child: string): boolean {
+  const rel = relative(parent, child);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+function validateOutputPaths(changeSet: ChangeSet): void {
+  const paths = changeSet.changes.flatMap(change => {
+    if (change.action === 'skip') return [];
+    return [change.action === 'merge' ? `${change.path}.new` : change.path];
+  });
+  if (changeSet.manifest !== undefined) paths.push(MANIFEST_PATH);
+
+  const resolved = paths.map(path => resolveInsideRoot(changeSet.root, path));
+  for (let left = 0; left < resolved.length; left += 1) {
+    for (let right = left + 1; right < resolved.length; right += 1) {
+      const leftPath = resolved[left];
+      const rightPath = resolved[right];
+      if (leftPath === undefined || rightPath === undefined) continue;
+
+      if (containsPath(leftPath, rightPath) || containsPath(rightPath, leftPath)) {
+        throw new HarnessError(
+          'change-invalid',
+          `Conflicting planned output paths: ${paths[left]} and ${paths[right]}.`,
+        );
+      }
+    }
+  }
+}
+
+export function applyChangeSet(
+  changeSet: ChangeSet,
+  options: { beforeManifestWrite?: () => void } = {},
+): ApplyResult {
   const seen = new Set<string>();
   for (const change of changeSet.changes) {
     if (seen.has(change.path)) {
@@ -64,6 +124,8 @@ export function applyChangeSet(changeSet: ChangeSet): ApplyResult {
     seen.add(change.path);
     validateChange(changeSet.root, change);
   }
+  validateOutputPaths(changeSet);
+  validateManifestWrite(changeSet);
 
   const result: ApplyResult = { applied: [], sidecars: [] };
 
@@ -90,6 +152,7 @@ export function applyChangeSet(changeSet: ChangeSet): ApplyResult {
   }
 
   if (changeSet.manifest !== undefined) {
+    options.beforeManifestWrite?.();
     writeTextFile(changeSet.root, MANIFEST_PATH, manifestText(changeSet.manifest));
     result.manifestPath = MANIFEST_PATH;
   }

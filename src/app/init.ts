@@ -6,8 +6,7 @@ import { runCommand } from '../core/commands.ts';
 import { sha256 } from '../core/hash.ts';
 import { buildProjectPlan } from './plan.ts';
 import { manifestConstraint } from './helpers.ts';
-import { newManifest, manifestText } from '../core/manifest.ts';
-import { writeTextFile } from '../core/files.ts';
+import { newManifest } from '../core/manifest.ts';
 import type {
   ManifestFile,
   PlannedChange,
@@ -41,6 +40,17 @@ function installHooks(root: string): boolean {
   return result.exitCode === 0;
 }
 
+function configuredHooksPath(root: string): string | null {
+  const result = runCommand(root, ['git', 'config', '--get', 'core.hooksPath']);
+  if (result.exitCode === 1) return null;
+  if (result.exitCode !== 0) {
+    throw new HarnessError('hooks-query-failed', 'Could not read the existing Git core.hooksPath setting.');
+  }
+
+  const configured = result.stdout.trim();
+  return configured.length === 0 ? null : configured;
+}
+
 export function initializeProject(root: string, options: InitOptions = {}): InitResult {
   if (existsSync(join(root, MANIFEST_PATH))) {
     throw new HarnessError(
@@ -55,6 +65,19 @@ export function initializeProject(root: string, options: InitOptions = {}): Init
     throw new HarnessError(
       'init-conflict',
       `Refusing to overwrite existing managed files: ${paths}. Resolve the conflicts before init.`,
+    );
+  }
+
+  const installHooksEnabled = options.installHooks !== false;
+  const existingHooksPath = facts.hasGit ? configuredHooksPath(root) : null;
+  if (
+    installHooksEnabled
+    && existingHooksPath !== null
+    && existingHooksPath !== '.githooks'
+  ) {
+    throw new HarnessError(
+      'hooks-conflict',
+      `Git core.hooksPath is already ${existingHooksPath}. Use --no-hooks to keep it unchanged and integrate the generated hooks explicitly.`,
     );
   }
 
@@ -108,23 +131,8 @@ export function initializeProject(root: string, options: InitOptions = {}): Init
 
   const constraints = plan.constraints.map(constraint => manifestConstraint(constraint));
 
-  const installHooksEnabled = options.installHooks !== false;
-  let hooksInstalled = false;
+  let hooksInstalled = existingHooksPath === '.githooks';
   const warnings: string[] = [];
-
-  applyChangeSet({
-    schemaVersion: 1,
-    command: 'init',
-    root,
-    changes,
-  });
-
-  if (facts.hasGit && installHooksEnabled) {
-    hooksInstalled = installHooks(root);
-    if (!hooksInstalled) {
-      warnings.push('Could not set core.hooksPath to .githooks. Run git config manually.');
-    }
-  }
 
   const manifest: ProjectManifest = newManifest({
     project: {
@@ -141,7 +149,28 @@ export function initializeProject(root: string, options: InitOptions = {}): Init
     },
   });
 
-  writeTextFile(root, MANIFEST_PATH, manifestText(manifest));
+  applyChangeSet({
+    schemaVersion: 1,
+    command: 'init',
+    root,
+    changes,
+    manifest,
+  }, {
+    beforeManifestWrite: () => {
+      if (!facts.hasGit || !installHooksEnabled || hooksInstalled) return;
+
+      try {
+        hooksInstalled = installHooks(root);
+      } catch (error) {
+        if (!(error instanceof HarnessError)) throw error;
+        warnings.push(error.message);
+      }
+      manifest.hooks = { path: '.githooks', installed: hooksInstalled };
+      if (!hooksInstalled && !warnings.some(warning => warning.includes('core.hooksPath'))) {
+        warnings.push('Could not set core.hooksPath to .githooks. Run git config manually.');
+      }
+    },
+  });
 
   return {
     schemaVersion: 1,

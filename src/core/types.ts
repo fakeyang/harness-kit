@@ -151,6 +151,7 @@ export interface ChangeSet {
   root: string;
   changes: PlannedChange[];
   manifest?: ProjectManifest;
+  expectedManifestHash?: string;
 }
 
 export interface AuditFinding {
@@ -196,4 +197,5 @@ export interface UpgradePlan {
   changes: PlannedChange[];
   suggestions: UpgradeSuggestion[];
   manifest?: ProjectManifest;
+  expectedManifestHash: string;
 }

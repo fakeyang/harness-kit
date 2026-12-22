@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { applyChangeSet, type ApplyResult } from '../core/change-set.ts';
 import { readTextFile } from '../core/files.ts';
 import { sha256 } from '../core/hash.ts';
-import { readManifest } from '../core/manifest.ts';
+import { readManifestSnapshot } from '../core/manifest.ts';
 import { detectProject } from '../core/project.ts';
 import { TOOL_VERSION } from '../core/types.ts';
 import type {
@@ -17,7 +17,7 @@ import type {
 import { adapterFor, manifestConstraint } from './helpers.ts';
 
 export function planUpgrade(root: string): UpgradePlan {
-  const manifest = readManifest(root);
+  const { manifest, sha256: expectedManifestHash } = readManifestSnapshot(root);
   const facts = detectProject(root);
   const adapter = adapterFor({
     ...facts,
@@ -98,6 +98,7 @@ export function planUpgrade(root: string): UpgradePlan {
       root,
       changes,
       suggestions,
+      expectedManifestHash,
     };
   }
 
@@ -122,6 +123,7 @@ export function planUpgrade(root: string): UpgradePlan {
     changes,
     suggestions,
     manifest: updatedManifest,
+    expectedManifestHash,
   };
 }
 
@@ -136,5 +138,6 @@ export function applyUpgrade(plan: UpgradePlan): ApplyResult {
     root: plan.root,
     changes: plan.changes,
     manifest: plan.manifest,
+    expectedManifestHash: plan.expectedManifestHash,
   });
 }

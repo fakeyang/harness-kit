@@ -14,6 +14,7 @@ import type {
   SelftestSpec,
 } from './types.ts';
 import { HarnessError } from './errors.ts';
+import { sha256 } from './hash.ts';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -21,6 +22,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(item => typeof item === 'string');
+}
+
+function isCommand(value: unknown): value is string[] {
+  return isStringArray(value)
+    && value.length > 0
+    && value.every(item => item.trim().length > 0);
 }
 
 function isOwnership(value: unknown): value is Ownership {
@@ -32,8 +39,8 @@ function validateSelftest(value: unknown): SelftestSpec {
     throw new HarnessError('manifest-invalid', 'Constraint selftest has an invalid mode.');
   }
 
-  if (value.command !== undefined && !isStringArray(value.command)) {
-    throw new HarnessError('manifest-invalid', 'Selftest command must be a string array.');
+  if (value.command !== undefined && !isCommand(value.command)) {
+    throw new HarnessError('manifest-invalid', 'Selftest command must be a non-empty command array.');
   }
   if (value.positiveArgs !== undefined && !isStringArray(value.positiveArgs)) {
     throw new HarnessError('manifest-invalid', 'Selftest positiveArgs must be a string array.');
@@ -41,8 +48,11 @@ function validateSelftest(value: unknown): SelftestSpec {
   if (value.negativeArgs !== undefined && !isStringArray(value.negativeArgs)) {
     throw new HarnessError('manifest-invalid', 'Selftest negativeArgs must be a string array.');
   }
-  if (value.negativeMustContain !== undefined && typeof value.negativeMustContain !== 'string') {
-    throw new HarnessError('manifest-invalid', 'Selftest negativeMustContain must be a string.');
+  if (
+    value.negativeMustContain !== undefined
+    && (typeof value.negativeMustContain !== 'string' || value.negativeMustContain.trim().length === 0)
+  ) {
+    throw new HarnessError('manifest-invalid', 'Selftest negativeMustContain must be a non-empty string.');
   }
 
   return {
@@ -65,7 +75,7 @@ function validateConstraint(value: unknown): ManifestConstraint {
     || typeof value.category !== 'string'
     || !isStringArray(value.stages)
     || (value.mode !== 'report' && value.mode !== 'ratchet' && value.mode !== 'enforce')
-    || !isStringArray(value.checkCommand)
+    || !isCommand(value.checkCommand)
     || typeof value.remediation !== 'string'
   ) {
     throw new HarnessError('manifest-invalid', 'Constraint entry is missing required fields.');
@@ -162,7 +172,12 @@ export function validateManifest(value: unknown): ProjectManifest {
   };
 }
 
-export function readManifest(root: string): ProjectManifest {
+export interface ManifestSnapshot {
+  manifest: ProjectManifest;
+  sha256: string;
+}
+
+export function readManifestSnapshot(root: string): ManifestSnapshot {
   let content: string;
   try {
     content = readFileSync(resolveInsideRoot(root, MANIFEST_PATH), 'utf8');
@@ -177,7 +192,11 @@ export function readManifest(root: string): ProjectManifest {
     throw new HarnessError('manifest-invalid', `The harness manifest at ${MANIFEST_PATH} is not valid JSON.`);
   }
 
-  return validateManifest(parsed);
+  return { manifest: validateManifest(parsed), sha256: sha256(content) };
+}
+
+export function readManifest(root: string): ProjectManifest {
+  return readManifestSnapshot(root).manifest;
 }
 
 export function manifestText(manifest: ProjectManifest): string {

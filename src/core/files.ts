@@ -1,4 +1,15 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname } from 'node:path';
 import { resolveInsideRoot } from './paths.ts';
 
@@ -10,12 +21,34 @@ export function writeTextFile(root: string, relativePath: string, content: strin
   const target = resolveInsideRoot(root, relativePath);
   mkdirSync(dirname(target), { recursive: true });
 
-  const temporary = `${target}.harness-tmp-${process.pid}`;
-  writeFileSync(temporary, content, 'utf8');
-  renameSync(temporary, target);
+  const temporary = resolveInsideRoot(
+    root,
+    `${relativePath}.harness-tmp-${process.pid}-${randomUUID()}`,
+  );
+  let descriptor: number | undefined;
+  let created = false;
+  let renamed = false;
 
-  if (mode !== undefined) {
-    chmodSync(target, mode);
+  try {
+    descriptor = openSync(temporary, 'wx');
+    created = true;
+    writeFileSync(descriptor, content, 'utf8');
+    const openDescriptor = descriptor;
+    descriptor = undefined;
+    closeSync(openDescriptor);
+    renameSync(temporary, target);
+    renamed = true;
+
+    if (mode !== undefined) {
+      chmodSync(target, mode);
+    }
+  } finally {
+    if (descriptor !== undefined) {
+      closeSync(descriptor);
+    }
+    if (created && !renamed) {
+      rmSync(temporary, { force: true });
+    }
   }
 }
 

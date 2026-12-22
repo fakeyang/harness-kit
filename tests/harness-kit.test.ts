@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -10,11 +18,12 @@ import { inspectProject } from '../src/app/inspect.ts';
 import { buildProjectPlan } from '../src/app/plan.ts';
 import { runSelftests } from '../src/app/selftest.ts';
 import { applyUpgrade, planUpgrade } from '../src/app/upgrade.ts';
+import { applyChangeSet } from '../src/core/change-set.ts';
 import { HarnessError } from '../src/core/errors.ts';
 import { sha256 } from '../src/core/hash.ts';
 import { readManifest, validateManifest } from '../src/core/manifest.ts';
 import { typescriptAdapter } from '../src/adapters/typescript/adapter.ts';
-import type { SelftestSpec } from '../src/core/types.ts';
+import type { PlannedChange, SelftestSpec } from '../src/core/types.ts';
 
 const REQUIRED_PACKAGES = [
   'oxlint',
@@ -24,6 +33,10 @@ const REQUIRED_PACKAGES = [
   'vitest',
   '@vitest/coverage-v8',
 ];
+
+function hasErrorCode(error: unknown, code: string): boolean {
+  return error instanceof HarnessError && error.code === code;
+}
 
 function makeTypeScriptProject(t: TestContext): string {
   const root = mkdtempSync(join(tmpdir(), 'harness-kit-'));
@@ -268,4 +281,328 @@ test('upgrade updates safe files and creates a sidecar for modified files', t =>
   const upgradedPrettier = upgraded.files.find(file => file.path === '.prettierrc.json');
   assert.equal(upgradedOxlint?.templateVersion, 1);
   assert.equal(upgradedPrettier?.templateVersion, 0);
+});
+
+test('apply rejects create, update, and delete through a symlinked parent', t => {
+  const root = makeTypeScriptProject(t);
+  const outside = mkdtempSync(join(tmpdir(), 'harness-kit-outside-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+
+  const original = 'outside content\n';
+  writeFileSync(join(outside, 'victim.txt'), original);
+
+  try {
+    symlinkSync(outside, join(root, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EPERM' || code === 'EACCES' || code === 'ENOSYS') {
+      t.skip('directory symlinks are not available');
+      return;
+    }
+    throw error;
+  }
+
+  const changes: PlannedChange[] = [
+    {
+      path: 'linked/created.txt',
+      action: 'create',
+      ownership: 'managed',
+      content: 'must not escape\n',
+      reason: 'test symlinked create',
+    },
+    {
+      path: 'linked/victim.txt',
+      action: 'update',
+      ownership: 'managed',
+      expectedHash: sha256(original),
+      content: 'must not escape\n',
+      reason: 'test symlinked update',
+    },
+    {
+      path: 'linked/victim.txt',
+      action: 'delete',
+      ownership: 'managed',
+      expectedHash: sha256(original),
+      reason: 'test symlinked delete',
+    },
+  ];
+
+  for (const change of changes) {
+    assert.throws(
+      () => applyChangeSet({ schemaVersion: 1, command: 'upgrade', root, changes: [change] }),
+      (error: unknown) => hasErrorCode(error, 'path-outside-root'),
+    );
+  }
+
+  assert.equal(readFileSync(join(outside, 'victim.txt'), 'utf8'), original);
+  assert.equal(existsSync(join(outside, 'created.txt')), false);
+});
+
+test('apply preflight rejects an invalid later path without applying earlier changes', t => {
+  const root = makeTypeScriptProject(t);
+  const original = 'original\n';
+  writeFileSync(join(root, 'first.txt'), original);
+  writeFileSync(join(root, 'blocker'), 'not a directory\n');
+
+  const changes: PlannedChange[] = [
+    {
+      path: 'first.txt',
+      action: 'update',
+      ownership: 'managed',
+      expectedHash: sha256(original),
+      content: 'updated\n',
+      reason: 'safe earlier update',
+    },
+    {
+      path: 'blocker/child.txt',
+      action: 'create',
+      ownership: 'managed',
+      content: 'invalid\n',
+      reason: 'invalid later create',
+    },
+  ];
+
+  assert.throws(
+    () => applyChangeSet({ schemaVersion: 1, command: 'upgrade', root, changes }),
+    (error: unknown) => hasErrorCode(error, 'path-invalid'),
+  );
+  assert.equal(readFileSync(join(root, 'first.txt'), 'utf8'), original);
+});
+
+test('apply rejects nested planned output paths before writing either file', t => {
+  const root = makeTypeScriptProject(t);
+  const changes: PlannedChange[] = [
+    {
+      path: 'nested',
+      action: 'create',
+      ownership: 'managed',
+      content: 'file, not a directory\n',
+      reason: 'planned parent file',
+    },
+    {
+      path: 'nested/child.txt',
+      action: 'create',
+      ownership: 'managed',
+      content: 'cannot be created below a file\n',
+      reason: 'planned child file',
+    },
+  ];
+
+  assert.throws(
+    () => applyChangeSet({ schemaVersion: 1, command: 'upgrade', root, changes }),
+    (error: unknown) => hasErrorCode(error, 'change-invalid'),
+  );
+  assert.equal(existsSync(join(root, 'nested')), false);
+});
+
+test('init preflights a dangling manifest symlink before generating files', t => {
+  const root = makeTypeScriptProject(t);
+  mkdirSync(join(root, '.harness'), { recursive: true });
+
+  try {
+    symlinkSync('missing-manifest-target', join(root, '.harness', 'manifest.json'), 'file');
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EPERM' || code === 'EACCES' || code === 'ENOSYS') {
+      t.skip('file symlinks are not available');
+      return;
+    }
+    throw error;
+  }
+
+  assert.throws(
+    () => initializeProject(root),
+    (error: unknown) => hasErrorCode(error, 'path-invalid'),
+  );
+  assert.equal(existsSync(join(root, '.oxlintrc.json')), false);
+  assert.equal(existsSync(join(root, '.githooks', 'pre-commit')), false);
+});
+
+test('upgrade refuses to apply when the manifest changed after planning', t => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root);
+  const manifest = readManifest(root);
+  const oxlint = manifest.files.find(file => file.path === '.oxlintrc.json');
+  assert.ok(oxlint);
+
+  const oldOxlint = 'old oxlint content\n';
+  writeFileSync(join(root, '.oxlintrc.json'), oldOxlint);
+  oxlint.templateVersion = 0;
+  oxlint.sha256 = sha256(oldOxlint);
+  writeFileSync(join(root, '.harness', 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
+  const plan = planUpgrade(root);
+  const changedManifest = readManifest(root);
+  changedManifest.preset = 'owner-changed-after-plan';
+  writeFileSync(
+    join(root, '.harness', 'manifest.json'),
+    `${JSON.stringify(changedManifest, null, 2)}\n`,
+  );
+
+  assert.throws(
+    () => applyUpgrade(plan),
+    (error: unknown) => hasErrorCode(error, 'manifest-modified'),
+  );
+  assert.equal(readFileSync(join(root, '.oxlintrc.json'), 'utf8'), oldOxlint);
+  assert.equal(readManifest(root).preset, 'owner-changed-after-plan');
+});
+
+test('upgrade refuses a merge when its target changed after planning', t => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root);
+  const manifest = readManifest(root);
+  const prettier = manifest.files.find(file => file.path === '.prettierrc.json');
+  assert.ok(prettier);
+
+  writeFileSync(join(root, '.prettierrc.json'), 'locally modified content\n');
+  prettier.templateVersion = 0;
+  writeFileSync(join(root, '.harness', 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
+  const plan = planUpgrade(root);
+  assert.equal(plan.changes.find(change => change.path === '.prettierrc.json')?.action, 'merge');
+
+  writeFileSync(join(root, '.prettierrc.json'), 'changed again after planning\n');
+  assert.throws(
+    () => applyUpgrade(plan),
+    (error: unknown) => hasErrorCode(error, 'file-modified'),
+  );
+  assert.equal(readFileSync(join(root, '.prettierrc.json'), 'utf8'), 'changed again after planning\n');
+  assert.equal(existsSync(join(root, '.prettierrc.json.new')), false);
+});
+
+test('init preserves an existing Git hooksPath and reports a conflict', t => {
+  try {
+    execFileSync('git', ['--version'], { stdio: 'ignore' });
+  } catch {
+    t.skip('git is not available');
+    return;
+  }
+
+  const root = makeTypeScriptProject(t);
+  execFileSync('git', ['init', '-q'], { cwd: root, stdio: 'ignore' });
+  mkdirSync(join(root, '.husky'), { recursive: true });
+  writeFileSync(join(root, '.husky', 'pre-commit'), 'existing hook\n');
+  execFileSync('git', ['config', 'core.hooksPath', '.husky'], { cwd: root, stdio: 'ignore' });
+
+  assert.throws(
+    () => initializeProject(root),
+    (error: unknown) => hasErrorCode(error, 'hooks-conflict'),
+  );
+
+  const hooksPath = execFileSync('git', ['config', '--get', 'core.hooksPath'], {
+    cwd: root,
+    encoding: 'utf8',
+  }).trim();
+  assert.equal(hooksPath, '.husky');
+  assert.equal(readFileSync(join(root, '.husky', 'pre-commit'), 'utf8'), 'existing hook\n');
+  assert.equal(existsSync(join(root, '.githooks', 'pre-commit')), false);
+  assert.equal(existsSync(join(root, '.harness', 'manifest.json')), false);
+
+  const result = initializeProject(root, { installHooks: false });
+  assert.equal(result.hooks.installed, false);
+  assert.equal(readFileSync(join(root, '.husky', 'pre-commit'), 'utf8'), 'existing hook\n');
+  assert.equal(
+    execFileSync('git', ['config', '--get', 'core.hooksPath'], { cwd: root, encoding: 'utf8' }).trim(),
+    '.husky',
+  );
+  assert.equal(readManifest(root).hooks?.installed, false);
+});
+
+test('manifest rejects empty commands and blank negative expectations', t => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root);
+
+  const emptyCheckCommand = readManifest(root);
+  const checkConstraint = emptyCheckCommand.constraints[0];
+  assert.ok(checkConstraint);
+  checkConstraint.checkCommand = [];
+  assert.throws(
+    () => validateManifest(emptyCheckCommand),
+    (error: unknown) => hasErrorCode(error, 'manifest-invalid'),
+  );
+
+  const emptySelftestCommand = readManifest(root);
+  const selftestConstraint = emptySelftestCommand.constraints[0];
+  assert.ok(selftestConstraint);
+  selftestConstraint.selftest.command = [];
+  assert.throws(
+    () => validateManifest(emptySelftestCommand),
+    (error: unknown) => hasErrorCode(error, 'manifest-invalid'),
+  );
+
+  const blankExpectation = readManifest(root);
+  const expectationConstraint = blankExpectation.constraints[0];
+  assert.ok(expectationConstraint);
+  expectationConstraint.selftest.negativeMustContain = '   ';
+  assert.throws(
+    () => validateManifest(blankExpectation),
+    (error: unknown) => hasErrorCode(error, 'manifest-invalid'),
+  );
+});
+
+test('audit rejects commented, echoed, and neutralized command wiring', t => {
+  const variants = [
+    {
+      name: 'commented shell command',
+      path: '.githooks/pre-commit',
+      replace: (content: string) => content.replace('pnpm exec oxlint .', '# pnpm exec oxlint .'),
+    },
+    {
+      name: 'echoed shell command',
+      path: '.githooks/pre-commit',
+      replace: (content: string) => content.replace('pnpm exec oxlint .', 'echo "pnpm exec oxlint ."'),
+    },
+    {
+      name: 'continued echo shell command',
+      path: '.githooks/pre-commit',
+      replace: (content: string) => content.replace(
+        'pnpm exec oxlint .',
+        ['echo \\', 'pnpm exec oxlint .'].join('\n'),
+      ),
+    },
+    {
+      name: 'neutralized shell command',
+      path: '.githooks/pre-commit',
+      replace: (content: string) => content.replace('pnpm exec oxlint .', 'pnpm exec oxlint . || true'),
+    },
+    {
+      name: 'commented CI command',
+      path: '.github/workflows/ci.yml',
+      replace: (content: string) => content.replace(
+        '  - run: pnpm exec oxlint .',
+        '  # - run: pnpm exec oxlint .',
+      ),
+    },
+    {
+      name: 'CI block scalar text',
+      path: '.github/workflows/ci.yml',
+      replace: (content: string) => content.replace(
+        '  - run: pnpm exec oxlint .',
+        '  - run: |\n        - run: pnpm exec oxlint .',
+      ),
+    },
+    {
+      name: 'CI block scalar text with explicit indentation',
+      path: '.github/workflows/ci.yml',
+      replace: (content: string) => content.replace(
+        '  - run: pnpm exec oxlint .',
+        '  - run: |2\n        - run: pnpm exec oxlint .',
+      ),
+    },
+  ];
+
+  for (const variant of variants) {
+    const root = makeTypeScriptProject(t);
+    initializeProject(root);
+    writeFileSync(join(root, variant.path), variant.replace(readFileSync(join(root, variant.path), 'utf8')));
+
+    const report = auditProject(root);
+    assert.equal(
+      report.findings.some(
+        finding => finding.code === 'wiring-not-found' && finding.path === variant.path,
+      ),
+      true,
+      variant.name,
+    );
+  }
 });
