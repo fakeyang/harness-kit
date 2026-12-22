@@ -1,8 +1,8 @@
 import { HarnessError } from '../../core/errors.ts';
+import { stageFile } from '../../core/stages.ts';
 import type {
   AdapterPlan,
   ConstraintDefinition,
-  ConstraintStage,
   FileSpec,
   PackageManagerName,
   ProjectFacts,
@@ -309,12 +309,6 @@ const ALL_REQUIRED_PACKAGES = [
   '@vitest/coverage-v8',
 ];
 
-const HOOK_STAGE_FILES: Record<ConstraintStage, string> = {
-  'pre-commit': '.githooks/pre-commit',
-  'pre-push': '.githooks/pre-push',
-  ci: '.github/workflows/ci.yml',
-};
-
 export const typescriptAdapter: StackAdapter = {
   id: 'typescript-node',
   stack: 'typescript-node',
@@ -357,7 +351,7 @@ export const typescriptAdapter: StackAdapter = {
     );
     for (const constraint of chosenConstraints) {
       for (const stage of constraint.stages) {
-        neededFiles.add(HOOK_STAGE_FILES[stage]);
+        neededFiles.add(stageFile(stage));
       }
     }
 

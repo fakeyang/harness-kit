@@ -7,7 +7,8 @@ import { readManifest } from '../core/manifest.ts';
 import { detectProject } from '../core/project.ts';
 import type { AuditFinding, AuditReport, AuditSeverity, ProjectManifest } from '../core/types.ts';
 import { adapterFor } from './helpers.ts';
-import { hasActiveWiring, stageFile } from './wiring.ts';
+import { stageFile } from '../core/stages.ts';
+import { hasActiveWiring } from './wiring.ts';
 
 function addFinding(
   findings: AuditFinding[],

@@ -25,7 +25,7 @@ import { applyRetire, planRetire } from '../src/app/retire.ts';
 import { initializeProject } from '../src/app/init.ts';
 import { writeTextFile } from '../src/core/files.ts';
 import { executableCommand } from '../src/adapters/typescript/templates.ts';
-import { stageFile } from '../src/app/wiring.ts';
+import { stageFile } from '../src/core/stages.ts';
 import { inspectProject } from '../src/app/inspect.ts';
 import { buildProjectPlan } from '../src/app/plan.ts';
 import { runSelftests } from '../src/app/selftest.ts';
