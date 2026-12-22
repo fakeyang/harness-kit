@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-const dirs = ['src', 'tests', 'scripts', 'docs', 'skill', '.github'];
+const dirs = ['src', 'tests', 'scripts', 'docs', 'skills', '.github'];
 const extraFiles = [
   'AGENTS.md',
   'README.md',
@@ -13,6 +13,10 @@ const extraFiles = [
   '.oxlintrc.json',
   '.prettierrc.json',
 ];
+const lineBudgets = new Map([
+  ['AGENTS.md', 150],
+  ['skills/harness-kit/SKILL.md', 150],
+]);
 const textExtension = /\.(?:ts|mts|cts|mjs|js|json|md|yml|yaml)$/;
 
 function collect(path) {
@@ -42,6 +46,16 @@ for (const file of [...dirs.flatMap(collect), ...extraFiles]) {
   }
   if (text.length > 0 && !text.endsWith('\n')) {
     failures.push(`${file}: missing final newline`);
+  }
+  const budget = lineBudgets.get(file);
+  if (budget !== undefined) {
+    const lineCount =
+      text.length === 0 ? 0 : text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
+    if (lineCount > budget) {
+      failures.push(
+        `${file}: exceeds ${budget}-line budget (${lineCount} lines); trim or move detail to docs/ or references/`,
+      );
+    }
   }
 }
 
