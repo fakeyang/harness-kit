@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test, { type TestContext } from 'node:test';
+import { readManifest } from '../src/core/manifest.ts';
+import type { AuditReport, SelftestResult } from '../src/core/types.ts';
+
+const PROJECT_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const CLI_PATH = join(PROJECT_ROOT, 'dist', 'cli', 'main.js');
+const FIXTURE_ROOT = join(PROJECT_ROOT, 'fixtures', 'ts-minimal');
+
+interface RunResult {
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+function run(command: string[], cwd: string, timeoutMs = 180_000): RunResult {
+  const result = spawnSync(command[0] ?? '', command.slice(1), {
+    cwd,
+    encoding: 'utf8',
+    timeout: timeoutMs,
+    windowsHide: true,
+  });
+  return {
+    exitCode: result.status,
+    stdout: result.stdout ?? '',
+    stderr: result.stderr ?? '',
+  };
+}
+
+function runOk(command: string[], cwd: string, timeoutMs?: number): RunResult {
+  const result = run(command, cwd, timeoutMs);
+  assert.equal(
+    result.exitCode,
+    0,
+    `Command failed: ${command.join(' ')}\n(exit ${result.exitCode})\nSTDOUT:\n${result.stdout}\nSTDERR:\n${result.stderr}`,
+  );
+  return result;
+}
+
+function cliJson<T>(args: string[], cwd: string): T {
+  const result = runOk([process.execPath, CLI_PATH, ...args, '--json'], cwd, 120_000);
+  return JSON.parse(result.stdout) as T;
+}
+
+function makeCleanProject(
+  t: TestContext,
+  name: string,
+  packageManagerField?: string,
+): string {
+  const root = mkdtempSync(join(tmpdir(), `harness-kit-e2e-${name}-`));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  mkdirSync(join(root, 'src'), { recursive: true });
+  writeFileSync(
+    join(root, 'package.json'),
+    `${JSON.stringify({
+      name: `harness-e2e-${name}`,
+      private: true,
+      type: 'module',
+      ...(packageManagerField === undefined ? {} : { packageManager: packageManagerField }),
+    }, null, 2)}\n`,
+  );
+  writeFileSync(join(root, '.gitignore'), 'node_modules\ndist\ncoverage\n');
+  writeFileSync(
+    join(root, 'src', 'index.ts'),
+    readFileSync(join(FIXTURE_ROOT, 'src', 'index.ts'), 'utf8'),
+  );
+  writeFileSync(
+    join(root, 'src', 'index.test.ts'),
+    readFileSync(join(FIXTURE_ROOT, 'src', 'index.test.ts'), 'utf8'),
+  );
+  return root;
+}
+
+function assertCleanAudit(root: string): void {
+  const report = cliJson<AuditReport>(['audit', '--root', root], root);
+  assert.equal(report.summary.errors, 0, JSON.stringify(report.findings, null, 2));
+  assert.equal(report.summary.warnings, 0, JSON.stringify(report.findings, null, 2));
+}
+
+function assertAllSelftestsPass(root: string, expectedCount: number): void {
+  const results = cliJson<SelftestResult[]>(['selftest', '--root', root], root);
+  const failed = results.filter(result => !result.passed);
+  assert.equal(results.length, expectedCount);
+  assert.equal(failed.length, 0, JSON.stringify(failed, null, 2));
+  assert.equal(results.every(result => result.mode === 'fixture'), true);
+}
+
+test('committed ts-minimal fixture passes real audit, selftest, and project checks', { timeout: 300_000 }, () => {
+  runOk(['pnpm', 'install', '--frozen-lockfile'], FIXTURE_ROOT);
+  assertCleanAudit(FIXTURE_ROOT);
+  assertAllSelftestsPass(FIXTURE_ROOT, 6);
+
+  for (const constraint of readManifest(FIXTURE_ROOT).constraints) {
+    const result = run(constraint.checkCommand, FIXTURE_ROOT, 120_000);
+    assert.equal(
+      result.exitCode,
+      0,
+      `Project check failed for ${constraint.id}: ${constraint.checkCommand.join(' ')}\n${result.stdout}\n${result.stderr}`,
+    );
+  }
+});
+
+for (const scenario of [
+  { name: 'pnpm', packageManagerField: 'pnpm@12.6.0', installArgs: ['add', '-D'] },
+  { name: 'npm', packageManagerField: 'npm@10.9.2', installArgs: ['install', '--save-dev', '--no-audit', '--no-fund'] },
+]) {
+  test(`fresh ${scenario.name} project: git init -> init -> install -> selftest -> project checks/hooks -> audit`, { timeout: 420_000 }, t => {
+    const root = makeCleanProject(t, scenario.name, scenario.packageManagerField);
+    runOk(['git', 'init', '-q'], root);
+
+    const initResult = runOk(
+      [process.execPath, CLI_PATH, 'init', '--root', root, '--json'],
+      root,
+      120_000,
+    );
+    const parsedInit = JSON.parse(initResult.stdout) as {
+      hooks: { installed: boolean };
+      installCommand: string;
+      requiredPackages: string[];
+    };
+    assert.equal(parsedInit.hooks.installed, true);
+
+    const packageManagerBin = scenario.name === 'npm' ? 'npm' : 'pnpm';
+    const installCommand = [packageManagerBin, ...scenario.installArgs, ...parsedInit.requiredPackages];
+    runOk(installCommand, root, 300_000);
+
+    const typescriptPkg = JSON.parse(
+      readFileSync(join(root, 'node_modules', 'typescript', 'package.json'), 'utf8'),
+    ) as { version: string };
+    assert.equal(typescriptPkg.version.startsWith('6.'), true, `expected TS 6, got ${typescriptPkg.version}`);
+
+    assertAllSelftestsPass(root, 6);
+
+    for (const constraint of readManifest(root).constraints) {
+      const result = run(constraint.checkCommand, root, 120_000);
+      assert.equal(
+        result.exitCode,
+        0,
+        `Project check failed for ${constraint.id}: ${constraint.checkCommand.join(' ')}\n${result.stdout}\n${result.stderr}`,
+      );
+    }
+
+    const preCommit = run([join(root, '.githooks', 'pre-commit')], root, 120_000);
+    assert.equal(preCommit.exitCode, 0, `pre-commit failed:\n${preCommit.stdout}\n${preCommit.stderr}`);
+    const prePush = run([join(root, '.githooks', 'pre-push')], root, 120_000);
+    assert.equal(prePush.exitCode, 0, `pre-push failed:\n${prePush.stdout}\n${prePush.stderr}`);
+
+    const hooksPath = runOk(['git', 'config', '--get', 'core.hooksPath'], root).stdout.trim();
+    assert.equal(hooksPath, '.githooks');
+    assertCleanAudit(root);
+  });
+}
+
+test('fresh pnpm subset project selftests only the selected constraints', { timeout: 240_000 }, t => {
+  const root = makeCleanProject(t, 'subset', 'pnpm@12.6.0');
+  const constraints = ['ts/typecheck', 'ts/no-empty-catch'];
+
+  runOk([process.execPath, CLI_PATH, 'init', '--root', root, '--constraints', constraints.join(','), '--no-hooks'], root);
+  const plan = readManifest(root);
+  assert.deepEqual(plan.constraints.map(constraint => constraint.id), constraints);
+
+  runOk(['pnpm', 'add', '-D', 'typescript@^6.0.3', '@types/node'], root, 300_000);
+  assert.equal(existsSync(join(root, 'vitest.config.ts')), false);
+  assert.equal(existsSync(join(root, '.oxlintrc.json')), false);
+  const preCommit = readFileSync(join(root, '.githooks', 'pre-commit'), 'utf8');
+  assert.equal(preCommit.includes('check-no-empty-catch.mjs'), true);
+  assert.equal(preCommit.includes('oxlint'), false);
+
+  assertAllSelftestsPass(root, 2);
+  assertCleanAudit(root);
+});
