@@ -89,7 +89,7 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
     packageManager,
   };
   const adapter = adapterFor(compatibleFacts);
-  const catalogAll = adapter.buildPlan(compatibleFacts).constraints;
+  const catalogAll = adapter.catalogConstraints(compatibleFacts);
   const catalogById = new Map(catalogAll.map((constraint) => [constraint.id, constraint]));
 
   const retiredSet = new Set(requestedIds);
@@ -365,7 +365,7 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
   const nextManifest: ProjectManifest = {
     ...manifest,
     generator: { ...manifest.generator, version: TOOL_VERSION },
-    preset: computePreset(catalogAll, remaining),
+    preset: computePreset(adapter.presets, catalogAll, remaining),
     constraints: remaining,
     files: nextFiles,
     ...(nextHooks === undefined ? {} : { hooks: nextHooks }),
@@ -378,9 +378,12 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
   if (!hasUnknownRemaining) {
     const retiredPackages = new Set(retiredCatalogDefs.flatMap((def) => def.packages));
     const remainingPackages = new Set(remainingCatalogDefs.flatMap((def) => def.packages));
-    removedPackages = adapter
-      .buildPlan(compatibleFacts)
-      .requiredPackages.filter((spec) => retiredPackages.has(spec) && !remainingPackages.has(spec));
+    const catalogPackages = [
+      ...new Set(adapter.catalogConstraints(compatibleFacts).flatMap((def) => def.packages)),
+    ];
+    removedPackages = catalogPackages.filter(
+      (spec) => retiredPackages.has(spec) && !remainingPackages.has(spec),
+    );
   }
 
   return {

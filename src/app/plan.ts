@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { HarnessError } from '../core/errors.ts';
 import { readManifest } from '../core/manifest.ts';
+import { resolveSelection } from '../core/selection.ts';
 import { detectProject } from '../core/project.ts';
 import { MANIFEST_PATH } from '../core/types.ts';
 import type {
@@ -49,53 +49,7 @@ export function validateSelection(
   facts: ProjectFacts,
   selection: SelectionOptions = {},
 ): void {
-  const catalog = adapter.buildPlan(facts);
-  const knownIds = new Set(catalog.constraints.map((constraint) => constraint.id));
-  const available = [...knownIds].join(', ');
-
-  for (const field of ['constraints', 'exclude'] as const) {
-    for (const id of selection[field] ?? []) {
-      if (!knownIds.has(id)) {
-        throw new HarnessError(
-          'unknown-constraint',
-          `Unknown constraint id "${id}" in --${field === 'constraints' ? 'constraints' : 'exclude'}. Available: ${available}.`,
-        );
-      }
-    }
-  }
-
-  const included = selection.constraints === undefined ? undefined : new Set(selection.constraints);
-  const excluded = new Set(selection.exclude ?? []);
-  const selectedIds = new Set(
-    catalog.constraints
-      .filter(
-        (constraint) =>
-          (included === undefined || included.has(constraint.id)) && !excluded.has(constraint.id),
-      )
-      .map((constraint) => constraint.id),
-  );
-  if (selectedIds.size === 0) {
-    throw new HarnessError(
-      'constraint-selection-empty',
-      'Constraint selection is empty. Select at least one constraint.',
-    );
-  }
-
-  for (const id of selection.report ?? []) {
-    if (!selectedIds.has(id)) {
-      throw new HarnessError(
-        'invalid-report-constraint',
-        `Constraint "${id}" in --report must be one of the selected constraints. Available: ${available}.`,
-      );
-    }
-  }
-
-  if (selection.preset !== undefined && selection.preset !== 'minimal') {
-    throw new HarnessError(
-      'unsupported-preset',
-      `Unsupported preset "${selection.preset}". Available presets: minimal (omit --preset when using --constraints or --exclude to label the plan "custom").`,
-    );
-  }
+  resolveSelection(adapter.presets, adapter.catalogConstraints(facts), selection);
 }
 
 export function describePlan(
@@ -143,7 +97,10 @@ export function describePlan(
         reason: 'An existing untracked managed file would conflict with generation.',
       })),
     requiredPackages: plan.requiredPackages,
-    installCommand: installCommand(packageManagerFor(facts), plan.requiredPackages),
+    installCommand:
+      plan.requiredPackages.length > 0
+        ? installCommand(packageManagerFor(facts), plan.requiredPackages)
+        : null,
   };
 }
 

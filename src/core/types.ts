@@ -56,6 +56,11 @@ export interface SelectionOptions {
   preset?: string;
 }
 
+export interface PresetDefinition {
+  name: string;
+  constraints: readonly string[];
+}
+
 export interface ManifestConstraint {
   id: string;
   title: string;
@@ -142,7 +147,9 @@ export interface StackAdapter {
   readonly id: string;
   readonly stack: StackName;
   readonly displayName: string;
+  readonly presets: readonly PresetDefinition[];
   readonly templates: readonly TemplateDefinition[];
+  catalogConstraints(facts: ProjectFacts): ConstraintDefinition[];
   buildPlan(facts: ProjectFacts, selection?: SelectionOptions): AdapterPlan;
   template(id: string): TemplateDefinition | undefined;
 }

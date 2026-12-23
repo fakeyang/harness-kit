@@ -39,11 +39,12 @@ The core layer (`src/core/`) owns stack-agnostic domain rules and IO primitives:
 
 - project fact detection (`project.ts` probes the filesystem for `ProjectFacts`: stack label, package manager, existing CI/config files);
 - manifests and their versions (`manifest.ts`), constraint metadata (`types.ts`), and the shared stage-to-file mapping (`stages.ts` `stageFile`, the single definition used by both adapters and application code);
+- pure preset/selection resolution and preset-label computation (`selection.ts` `resolveSelection` and `computePreset`, shared by adapters and `validateSelection` so selection rules never drift);
 - ownership (`managed`, `seeded`, `manual`), file hashes, and path containment;
 - change plans, preconditions, and preflight/apply (`change-set.ts`), backed by atomic file writes (`files.ts`) and the argument-array command runner (`commands.ts`);
 - audit findings and selftest results.
 
-Adapters (`src/adapters/`) own language- and stack-specific knowledge. Each constraint declares the files and packages it needs so subset selection (`constraints` / `exclude` / `report`) filters constraints, files, hooks/CI stages, and `requiredPackages` consistently. Adapters decide:
+Adapters (`src/adapters/`) own language- and stack-specific knowledge. Each adapter exposes `presets` (`PresetDefinition` entries of `{ name, constraints }`; omitting `--preset` defaults to the `minimal` preset, falling back to `presets[0]` when no `minimal` preset is defined) and `catalogConstraints(facts)` (the full catalog of constraints, including opt-in presets' members). `buildPlan(facts, selection)` returns the selected constraints for `preset` / `constraints` / `exclude` / `report` (default `minimal` when omitted); callers that inspect the full catalog (`validateSelection`, `audit` known-id filtering, `add`, `retire`, `upgrade`) must use `catalogConstraints(facts)` rather than a default `buildPlan` so constraints outside `minimal` remain known for add/retire/upgrade/audit. Each constraint declares the files and packages it needs so subset selection filters constraints, files, hooks/CI stages, and `requiredPackages` consistently. Adapters decide:
 
 - native tool names, commands, and package specs;
 - template rendering and file templates;
