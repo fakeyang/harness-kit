@@ -27,7 +27,7 @@ function packageName(spec: string): string {
 
 function checkWiring(root: string, manifest: ProjectManifest, findings: AuditFinding[]): void {
   for (const constraint of manifest.constraints) {
-    if (constraint.mode === 'report') {
+    if (constraint.mode === 'report' && constraint.stages.length > 0) {
       addFinding(
         findings,
         'warning',
@@ -74,6 +74,17 @@ function checkSelftests(root: string, manifest: ProjectManifest, findings: Audit
         'info',
         'selftest-smoke',
         `${constraint.id} uses a smoke selftest; its underlying tool is trusted to catch violations.`,
+        { constraintId: constraint.id },
+      );
+      continue;
+    }
+
+    if (constraint.selftest.mode === 'file') {
+      addFinding(
+        findings,
+        'info',
+        'selftest-file',
+        `${constraint.id} uses a file selftest on ${(constraint.selftest.files ?? []).join(', ')}; it only proves those files exist and are non-empty (and valid JSON for .json), not that any business gate is enforced.`,
         { constraintId: constraint.id },
       );
       continue;

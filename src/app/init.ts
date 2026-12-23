@@ -150,10 +150,14 @@ export function initializeProject(root: string, options: InitOptions = {}): Init
     preset: projectPlan.preset,
     constraints,
     files,
-    hooks: {
-      path: '.githooks',
-      installed: hooksInstalled,
-    },
+    ...(hasLocalHooks
+      ? {
+          hooks: {
+            path: '.githooks',
+            installed: hooksInstalled,
+          },
+        }
+      : {}),
   });
 
   applyChangeSet(

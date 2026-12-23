@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { type TestContext } from 'node:test';
-import { readManifest } from '../src/core/manifest.ts';
+import { manifestText, readManifest, validateManifest } from '../src/core/manifest.ts';
 import type { AuditReport, SelftestResult } from '../src/core/types.ts';
 
 const PROJECT_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -468,5 +468,80 @@ test(
     assert.notEqual(readded.applied, null);
     assertAllSelftestsPass(root, 1);
     assertCleanAudit(root);
+
+    const prTemplatePath = '.github/pull_request_template.md';
+    mkdirSync(join(root, '.github'), { recursive: true });
+    writeFileSync(join(root, prTemplatePath), '## Motivation\n\n## Changes\n\n## Testing\n');
+    const manifest = readManifest(root);
+    const withFileConstraint = validateManifest({
+      ...manifest,
+      preset: 'custom',
+      constraints: [
+        ...manifest.constraints,
+        {
+          id: 'repo/file-e2e',
+          title: 'File-only constraint E2E',
+          category: 'docs' as const,
+          stages: [],
+          mode: 'enforce' as const,
+          checkCommand: [],
+          remediation: 'Fill in the pull request template.',
+          selftest: { mode: 'file' as const, files: [prTemplatePath] },
+        },
+      ],
+    });
+    writeFileSync(join(root, '.harness/manifest.json'), manifestText(withFileConstraint));
+
+    const fileSelftests = cliJson<SelftestResult[]>(
+      ['selftest', '--root', root, '--constraints', 'repo/file-e2e'],
+      root,
+    );
+    assert.equal(fileSelftests.length, 1);
+    assert.equal(fileSelftests[0]?.mode, 'file');
+    assert.equal(fileSelftests[0]?.passed, true);
+    assertCleanAudit(root);
+    const auditReport = cliJson<AuditReport>(['audit', '--root', root], root);
+    assert.equal(
+      auditReport.findings.some(
+        (finding) => finding.code === 'selftest-file' && finding.constraintId === 'repo/file-e2e',
+      ),
+      true,
+    );
+
+    writeFileSync(join(root, prTemplatePath), '');
+    const failingSelftest = run(
+      [
+        process.execPath,
+        CLI_PATH,
+        'selftest',
+        '--root',
+        root,
+        '--constraints',
+        'repo/file-e2e',
+        '--json',
+      ],
+      root,
+    );
+    assert.equal(failingSelftest.exitCode, 1, failingSelftest.stderr);
+    const failedResults = JSON.parse(failingSelftest.stdout) as SelftestResult[];
+    assert.equal(failedResults[0]?.mode, 'file');
+    assert.equal(failedResults[0]?.passed, false);
   },
 );
+
+test('CLI init with CI-only constraints omits local hook files and manifest.hooks', (t) => {
+  const root = makeCleanProject(t, 'ci-only-init', 'pnpm@12.6.0');
+  runOk(['git', 'init', '-q'], root);
+
+  cliJson(['init', '--root', root, '--constraints', 'ts/coverage'], root);
+  assert.equal(existsSync(join(root, '.githooks')), false);
+  assert.equal(existsSync(join(root, '.github/workflows/ci.yml')), true);
+  const manifest = readManifest(root);
+  assert.equal(manifest.hooks, undefined);
+  const hooksPath = run(['git', 'config', '--local', '--get', 'core.hooksPath'], root);
+  assert.equal(hooksPath.exitCode, 1, hooksPath.stdout || hooksPath.stderr);
+  assert.deepEqual(
+    manifest.constraints.map((constraint) => constraint.stages),
+    [['ci']],
+  );
+});

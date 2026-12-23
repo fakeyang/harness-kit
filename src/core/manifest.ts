@@ -55,9 +55,37 @@ function isRelativePath(value: string): boolean {
   );
 }
 
+function isRelativePathList(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.every((item): item is string => typeof item === 'string' && isRelativePath(item))
+  );
+}
+
+function isRelativePathArray(value: unknown): value is string[] {
+  return isRelativePathList(value) && value.length > 0;
+}
+
 function validateSelftest(value: unknown): SelftestSpec {
-  if (!isRecord(value) || (value.mode !== 'smoke' && value.mode !== 'fixture')) {
+  if (
+    !isRecord(value) ||
+    (value.mode !== 'smoke' && value.mode !== 'fixture' && value.mode !== 'file')
+  ) {
     throw new HarnessError('manifest-invalid', 'Constraint selftest has an invalid mode.');
+  }
+
+  if (value.mode === 'file') {
+    if (!isRelativePathArray(value.files)) {
+      throw new HarnessError(
+        'manifest-invalid',
+        'File selftest requires files to be a non-empty array of project-relative paths without .. segments.',
+      );
+    }
+  } else if (value.files !== undefined && !isRelativePathList(value.files)) {
+    throw new HarnessError(
+      'manifest-invalid',
+      'Selftest files must be an array of project-relative paths without .. segments.',
+    );
   }
 
   if (value.command !== undefined && !isCommand(value.command)) {
@@ -90,6 +118,7 @@ function validateSelftest(value: unknown): SelftestSpec {
     ...(value.negativeMustContain === undefined
       ? {}
       : { negativeMustContain: value.negativeMustContain }),
+    ...(value.files === undefined ? {} : { files: value.files }),
   };
 }
 
@@ -107,12 +136,27 @@ function validateConstraint(value: unknown): ManifestConstraint {
     !isStringArray(value.stages) ||
     !value.stages.every((stage) => CONSTRAINT_STAGES.has(stage)) ||
     (value.mode !== 'report' && value.mode !== 'ratchet' && value.mode !== 'enforce') ||
-    !isCommand(value.checkCommand) ||
     typeof value.remediation !== 'string'
   ) {
     throw new HarnessError(
       'manifest-invalid',
       'Constraint entry is missing required fields or has invalid enum values.',
+    );
+  }
+
+  const selftest = validateSelftest(value.selftest);
+  const checkCommand = value.checkCommand;
+  if (selftest.mode === 'file') {
+    if (value.stages.length !== 0 || !Array.isArray(checkCommand) || checkCommand.length !== 0) {
+      throw new HarnessError(
+        'manifest-invalid',
+        'File selftests require stages: [] and checkCommand: [].',
+      );
+    }
+  } else if (!isCommand(checkCommand)) {
+    throw new HarnessError(
+      'manifest-invalid',
+      'checkCommand must be a non-empty non-blank command array unless selftest.mode is "file" with stages: [].',
     );
   }
 
@@ -126,6 +170,12 @@ function validateConstraint(value: unknown): ManifestConstraint {
       'Constraint pendingMode must be "enforce" or "report" when present.',
     );
   }
+  if (value.pendingMode !== undefined && value.stages.length === 0) {
+    throw new HarnessError(
+      'manifest-invalid',
+      'Constraint pendingMode requires at least one declared stage.',
+    );
+  }
 
   return {
     id: value.id,
@@ -133,9 +183,9 @@ function validateConstraint(value: unknown): ManifestConstraint {
     category: value.category as ManifestConstraint['category'],
     stages: value.stages as ManifestConstraint['stages'],
     mode: value.mode,
-    checkCommand: value.checkCommand,
+    checkCommand,
     remediation: value.remediation,
-    selftest: validateSelftest(value.selftest),
+    selftest,
     ...(value.pendingMode === 'enforce' || value.pendingMode === 'report'
       ? { pendingMode: value.pendingMode }
       : {}),

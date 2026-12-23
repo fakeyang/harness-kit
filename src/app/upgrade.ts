@@ -7,6 +7,7 @@ import {
   clearPendingMergeTarget,
   clearPendingMode,
   readManifestSnapshot,
+  validateManifest,
 } from '../core/manifest.ts';
 import { detectProject } from '../core/project.ts';
 import { TOOL_VERSION } from '../core/types.ts';
@@ -289,9 +290,30 @@ export function planUpgrade(root: string, options: UpgradeOptions = {}): Upgrade
     if (disposition.action === 'update' && !modeSidecarPaths.has(path)) updatingPaths.add(path);
   }
 
+  const isCandidateCompatible = (constraint: ManifestConstraint): boolean => {
+    try {
+      validateManifest({ ...manifest, constraints: [constraint] });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const updatedConstraints: ManifestConstraint[] = manifest.constraints.map((existing, index) => {
     const base = candidates[index] ?? existing;
     const candidate = withModeState(base, existing.id);
+    if (!isCandidateCompatible(candidate)) {
+      notices.push({
+        kind: 'constraint-update-deferred',
+        constraintId: existing.id,
+        message: `Catalog selftest/command update for ${existing.id} was deferred because it is incompatible with manifest stages [${existing.stages.join(', ')}] or manifest invariants. Kept the existing selftest and checkCommand.`,
+      });
+      return {
+        ...candidate,
+        selftest: existing.selftest,
+        checkCommand: [...existing.checkCommand],
+      };
+    }
     if (commandToText(existing.checkCommand) === commandToText(candidate.checkCommand)) {
       return candidate;
     }

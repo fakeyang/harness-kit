@@ -52,6 +52,7 @@ export function manifestConstraint(constraint: ConstraintDefinition): ManifestCo
       ...(constraint.selftest.negativeMustContain === undefined
         ? {}
         : { negativeMustContain: constraint.selftest.negativeMustContain }),
+      ...(constraint.selftest.files === undefined ? {} : { files: [...constraint.selftest.files] }),
     },
   };
 }

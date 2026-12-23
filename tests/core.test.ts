@@ -18,7 +18,7 @@ import { writeTextFile } from '../src/core/files.ts';
 import { stageFile } from '../src/core/stages.ts';
 import { applyChangeSet } from '../src/core/change-set.ts';
 import { sha256 } from '../src/core/hash.ts';
-import { readManifest, validateManifest } from '../src/core/manifest.ts';
+import { readManifest, readManifestSnapshot, validateManifest } from '../src/core/manifest.ts';
 import type { ConstraintStage, PlannedChange } from '../src/core/types.ts';
 import { TOOL_VERSION } from '../src/core/types.ts';
 import test from 'node:test';
@@ -300,5 +300,84 @@ test('validateManifest rejects invalid enums, duplicates, and escaping paths', (
   assert.throws(
     () => stageFile('bogus' as ConstraintStage),
     (error: unknown) => hasErrorCode(error, 'stage-invalid'),
+  );
+});
+
+test('applyChangeSet rejects invalid manifests before writing any file or manifest', (t) => {
+  const sourceRoot = makeTypeScriptProject(t);
+  initializeProject(sourceRoot);
+  const base = readManifest(sourceRoot);
+
+  const fileWithStages = structuredClone(base);
+  const first = fileWithStages.constraints[0]!;
+  first.selftest = { mode: 'file', files: ['package.json'] };
+  first.checkCommand = [];
+  assert.ok(first.stages.length > 0);
+
+  const duplicateIds = structuredClone(base);
+  duplicateIds.constraints.push(structuredClone(duplicateIds.constraints[0]!));
+
+  const stageLessPendingMode = structuredClone(base);
+  const last = stageLessPendingMode.constraints[stageLessPendingMode.constraints.length - 1]!;
+  last.stages = [];
+  last.checkCommand = [];
+  last.selftest = { mode: 'file', files: ['package.json'] };
+  last.pendingMode = 'report';
+
+  const plannedFile = 'scripts/preflight-should-not-exist.mjs';
+  for (const manifest of [fileWithStages, duplicateIds, stageLessPendingMode]) {
+    const initRoot = makeTypeScriptProject(t);
+    assert.throws(
+      () =>
+        applyChangeSet({
+          schemaVersion: 1,
+          command: 'init',
+          root: initRoot,
+          changes: [
+            {
+              path: plannedFile,
+              action: 'create',
+              ownership: 'managed',
+              content: 'export {};\n',
+              reason: 'must not be written',
+            },
+          ],
+          manifest,
+        }),
+      (error: unknown) => hasErrorCode(error, 'manifest-invalid'),
+    );
+    assert.equal(existsSync(join(initRoot, plannedFile)), false);
+    assert.equal(existsSync(join(initRoot, '.harness/manifest.json')), false);
+    assert.equal(existsSync(join(initRoot, '.harness')), false);
+  }
+
+  const upgradeRoot = makeTypeScriptProject(t);
+  initializeProject(upgradeRoot);
+  const beforeManifestText = readFileSync(join(upgradeRoot, '.harness/manifest.json'), 'utf8');
+  const { sha256: expectedManifestHash } = readManifestSnapshot(upgradeRoot);
+  assert.throws(
+    () =>
+      applyChangeSet({
+        schemaVersion: 1,
+        command: 'upgrade',
+        root: upgradeRoot,
+        expectedManifestHash,
+        changes: [
+          {
+            path: plannedFile,
+            action: 'create',
+            ownership: 'managed',
+            content: 'export {};\n',
+            reason: 'must not be written',
+          },
+        ],
+        manifest: duplicateIds,
+      }),
+    (error: unknown) => hasErrorCode(error, 'manifest-invalid'),
+  );
+  assert.equal(existsSync(join(upgradeRoot, plannedFile)), false);
+  assert.equal(
+    readFileSync(join(upgradeRoot, '.harness/manifest.json'), 'utf8'),
+    beforeManifestText,
   );
 });
