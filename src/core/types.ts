@@ -21,6 +21,7 @@ export type ConstraintCategory =
 
 export type ConstraintStage = 'pre-commit' | 'pre-push' | 'ci';
 export type ConstraintMode = 'report' | 'ratchet' | 'enforce';
+export type RatchetExtractor = 'oxlint' | 'prettier' | 'tsc' | 'no-empty-catch';
 export type SelftestMode = 'smoke' | 'fixture' | 'file';
 export type StackName = 'typescript-node' | 'python' | 'unknown';
 export type PackageManagerName = 'pnpm' | 'npm' | 'yarn' | 'bun';
@@ -48,12 +49,14 @@ export interface ConstraintDefinition {
   selftest: SelftestSpec;
   files: string[];
   packages: string[];
+  ratchetExtractor?: RatchetExtractor;
 }
 
 export interface SelectionOptions {
   constraints?: string[];
   exclude?: string[];
   report?: string[];
+  ratchet?: string[];
   preset?: string;
 }
 
@@ -72,6 +75,7 @@ export interface ManifestConstraint {
   checkCommand: string[];
   remediation: string;
   selftest: SelftestSpec;
+  ratchetExtractor?: RatchetExtractor;
 }
 
 export interface ManifestFile {
@@ -102,6 +106,10 @@ export interface ProjectManifest {
     path: string;
     installed: boolean;
   };
+  baseline?: {
+    path: string;
+    sha256: string;
+  };
 }
 
 export interface ProjectFacts {
@@ -121,6 +129,7 @@ export interface RenderContext {
   packageManager: PackageManagerName;
   packageManagerSpec?: string;
   constraints?: ManifestConstraint[];
+  baselinePath?: string;
 }
 
 export interface FileSpec {
@@ -169,7 +178,7 @@ export interface PlannedChange {
 
 export interface ChangeSet {
   schemaVersion: 1;
-  command: 'init' | 'upgrade' | 'resolve' | 'add' | 'retire';
+  command: 'init' | 'upgrade' | 'resolve' | 'add' | 'retire' | 'baseline';
   root: string;
   changes: PlannedChange[];
   manifest?: ProjectManifest;
@@ -220,7 +229,8 @@ export interface UpgradeNotice {
     | 'constraint-update-deferred'
     | 'constraint-removed'
     | 'mode-change-deferred'
-    | 'mode-change-sidecar';
+    | 'mode-change-sidecar'
+    | 'baseline-update-required';
   message: string;
   path?: string;
   constraintId?: string;

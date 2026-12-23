@@ -1,7 +1,7 @@
 import { auditProject } from './audit.ts';
 import type { AuditReport, ManifestConstraint } from '../core/types.ts';
 import { applyChangeSet, type ApplyResult } from '../core/change-set.ts';
-import { commandToText } from '../core/commands.ts';
+import { expectedWiringText } from '../core/ratchet.ts';
 import { HarnessError } from '../core/errors.ts';
 import { fileExists, readTextFile } from '../core/files.ts';
 import { sha256 } from '../core/hash.ts';
@@ -153,7 +153,7 @@ export function planResolve(root: string, options: ResolveOptions = {}): Resolve
         fileExists(root, path) &&
         hasActiveWiring(
           readTextFile(root, path),
-          commandToText(constraint.checkCommand),
+          expectedWiringText(constraint, pending, manifest.baseline?.path),
           stage,
           pending,
         )
@@ -175,10 +175,20 @@ export function planResolve(root: string, options: ResolveOptions = {}): Resolve
     }
 
     warnings.push(
-      `${constraint.id} mode change to ${pending} was not completed because not all of its stage files actively run ${commandToText(constraint.checkCommand)} in ${pending} mode after resolving sidecars. Kept mode ${constraint.mode} and cleared pendingMode; local target content is left untouched.`,
+      `${constraint.id} mode change to ${pending} was not completed because not all of its stage files actively run ${expectedWiringText(constraint, pending, manifest.baseline?.path)} in ${pending} mode after resolving sidecars. Kept mode ${constraint.mode} and cleared pendingMode; local target content is left untouched.`,
     );
     return clearPendingMode(constraint);
   });
+
+  const nextManifest: ProjectManifest = {
+    ...manifest,
+    generator: { ...manifest.generator, version: TOOL_VERSION },
+    constraints: updatedConstraints,
+    files: updatedFiles,
+  };
+  if (!updatedConstraints.some((c) => c.mode === 'ratchet' || c.pendingMode === 'ratchet')) {
+    delete nextManifest.baseline;
+  }
 
   return {
     schemaVersion: 1,
@@ -186,12 +196,7 @@ export function planResolve(root: string, options: ResolveOptions = {}): Resolve
     targets,
     changes,
     warnings,
-    manifest: {
-      ...manifest,
-      generator: { ...manifest.generator, version: TOOL_VERSION },
-      constraints: updatedConstraints,
-      files: updatedFiles,
-    },
+    manifest: nextManifest,
     expectedManifestHash,
   };
 }

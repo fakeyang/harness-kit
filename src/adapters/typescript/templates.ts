@@ -1,4 +1,5 @@
 import { commandToText } from '../../core/commands.ts';
+import { expectedWiringText } from '../../core/ratchet.ts';
 import type {
   ConstraintStage,
   PackageManagerName,
@@ -353,7 +354,7 @@ function hookLines(context: RenderContext, stage: 'pre-commit' | 'pre-push'): st
   return context.constraints
     .filter((constraint) => constraint.stages.includes(stage))
     .map((constraint) => {
-      const command = commandToText(constraint.checkCommand);
+      const command = expectedWiringText(constraint, constraint.mode, context.baselinePath);
       return constraint.mode === 'report' ? `${command} || true` : command;
     });
 }
@@ -377,7 +378,7 @@ function ciSteps(context: RenderContext): string[] {
   return context.constraints
     .filter((constraint) => constraint.stages.includes('ci'))
     .map((constraint) => {
-      const run = `      - run: ${commandToText(constraint.checkCommand)}`;
+      const run = `      - run: ${expectedWiringText(constraint, constraint.mode, context.baselinePath)}`;
       return constraint.mode === 'report' ? `${run}\n        continue-on-error: true` : run;
     });
 }
@@ -717,7 +718,313 @@ Instructions for agents editing files under \`.github/\`.
 - Edit \`.harness/manifest.json\` only through the harness-kit CLI, never by hand.
 `;
 
+const RATCHET_WRAPPER = `#!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { isAbsolute, relative } from 'node:path';
+
+const SEP = String.fromCharCode(92);
+
+function sha256Hex(text) {
+  return createHash('sha256').update(text, 'utf8').digest('hex');
+}
+
+function collapse(text) {
+  return String(text).replace(/\\s+/g, ' ').trim();
+}
+
+function normalizeRel(root, file) {
+  const replaced = String(file).split(SEP).join('/');
+  const rel = isAbsolute(replaced) ? relative(root, replaced).split(SEP).join('/') : replaced;
+  return rel.startsWith('./') ? rel.slice(2) : rel;
+}
+
+function fail(message) {
+  console.error('ratchet: ' + message);
+  process.exit(1);
+}
+
+function parseArgs(argv) {
+  const sepIndex = argv.indexOf('--');
+  const flags = sepIndex === -1 ? argv : argv.slice(0, sepIndex);
+  const command = sepIndex === -1 ? [] : argv.slice(sepIndex + 1);
+  const out = { id: '', extractor: '', baseline: '', command };
+  for (let i = 0; i < flags.length; i += 2) {
+    const key = flags[i];
+    const value = flags[i + 1];
+    if (key === '--id') out.id = value || '';
+    else if (key === '--extractor') out.extractor = value || '';
+    else if (key === '--baseline') out.baseline = value || '';
+    else return { error: 'Unknown option: ' + String(key) };
+  }
+  if (!out.id || !out.extractor || !out.baseline || out.command.length === 0) {
+    return { error: 'Expected --id <id> --extractor <kind> --baseline <path> -- <command...>' };
+  }
+  return out;
+}
+
+function toolCommand(command, extractor) {
+  const args = command.slice();
+  const setFlagValue = (flag, value) => {
+    const eqIndex = args.findIndex((a) => a.startsWith(flag + '='));
+    if (eqIndex !== -1) {
+      args[eqIndex] = flag + '=' + value;
+      return;
+    }
+    const index = args.indexOf(flag);
+    if (index !== -1) {
+      const next = args[index + 1];
+      if (next !== undefined && !next.startsWith('-')) args[index + 1] = value;
+      else args.splice(index + 1, 0, value);
+    } else {
+      args.push(flag, value);
+    }
+  };
+  if (extractor === 'oxlint') {
+    setFlagValue('--format', 'json');
+  } else if (extractor === 'prettier') {
+    for (let i = 0; i < args.length; i += 1) {
+      if (args[i] === '--check' || args[i] === '-c') args[i] = '--list-different';
+    }
+    if (!args.includes('--list-different')) args.push('--list-different');
+  } else if (extractor === 'tsc') {
+    setFlagValue('--pretty', 'false');
+  }
+  return args;
+}
+
+function extractViolations(extractor, result, root) {
+  const exitCode = result.exitCode;
+  const crash = () => ({
+    error:
+      'Underlying check failed with exit ' +
+      String(exitCode) +
+      ' and no parseable findings:\\n' +
+      (result.stdout + '\\n' + result.stderr).slice(0, 2000),
+  });
+
+  if (exitCode === null) return crash();
+
+  if (extractor === 'oxlint') {
+    let parsed;
+    try {
+      parsed = JSON.parse(result.stdout);
+    } catch {
+      return crash();
+    }
+    if (!parsed || !Array.isArray(parsed.diagnostics)) return crash();
+    const diagnostics = parsed.diagnostics;
+    if (exitCode !== 0 && diagnostics.length === 0) return crash();
+    return {
+      items: diagnostics.map((diag) => {
+        const labels = Array.isArray(diag.labels) ? diag.labels : [];
+        const span = (labels[0] && labels[0].span) || {};
+        const file = normalizeRel(root, diag.filename || '');
+        const code = String(diag.code || 'unknown');
+        const message = collapse(diag.message || '');
+        const position =
+          typeof span.line === 'number' && typeof span.column === 'number'
+            ? ':' + span.line + ':' + span.column
+            : '';
+        return {
+          hash: sha256Hex(file + '\\u0000' + code + '\\u0000' + message),
+          label: file + position + ': ' + message + ' [' + code + ']',
+        };
+      }),
+    };
+  }
+
+  if (extractor === 'prettier') {
+    if (exitCode === 0) return { items: [] };
+    if (exitCode !== 1) return crash();
+    const files = result.stdout
+      .split(/\\r?\\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+    if (files.length === 0) return crash();
+    return {
+      items: files.map((rawFile) => {
+        const file = normalizeRel(root, rawFile);
+        return { hash: sha256Hex(file), label: file + ': formatting differs' };
+      }),
+    };
+  }
+
+  if (extractor === 'tsc') {
+    const lines = (result.stdout + '\\n' + result.stderr).split(/\\r?\\n/);
+    const items = [];
+    let current = null;
+    const flush = () => {
+      if (current === null) return;
+      const message = collapse(current.parts.join(' '));
+      items.push({
+        hash: sha256Hex(current.file + '\\u0000' + current.code + '\\u0000' + message),
+        label:
+          current.file +
+          ':' +
+          current.line +
+          ':' +
+          current.col +
+          ': ' +
+          message +
+          ' [' +
+          current.code +
+          ']',
+      });
+      current = null;
+    };
+    for (const line of lines) {
+      if (/^error TS\\d+:/.test(line)) return crash();
+      const match = line.match(/^(.+?)\\((\\d+),(\\d+)\\): error (TS\\d+): (.*)$/);
+      if (match !== null) {
+        flush();
+        current = {
+          file: normalizeRel(root, match[1]),
+          line: match[2],
+          col: match[3],
+          code: match[4],
+          parts: [match[5]],
+        };
+      } else if (current !== null && /^\\s+\\S/.test(line)) {
+        current.parts.push(line);
+      } else {
+        flush();
+      }
+    }
+    flush();
+    if (exitCode !== 0 && items.length === 0) return crash();
+    return { items };
+  }
+
+  const lines = (result.stdout + '\\n' + result.stderr).split(/\\r?\\n/);
+  const items = [];
+  for (const line of lines) {
+    const match = line.match(/^(.+):(\\d+):(\\d+): empty catch block\\./);
+    if (match === null) continue;
+    const file = normalizeRel(root, match[1]);
+    items.push({
+      hash: sha256Hex(file + '\\u0000empty-catch'),
+      label: file + ':' + match[2] + ':' + match[3] + ': empty catch block',
+    });
+  }
+  if (exitCode !== 0 && items.length === 0) return crash();
+  return { items };
+}
+
+const parsedArgs = parseArgs(process.argv.slice(2));
+if ('error' in parsedArgs) fail(parsedArgs.error);
+const opts = parsedArgs;
+
+let baselineRaw;
+let baselineData;
+let manifest;
+try {
+  baselineRaw = readFileSync(opts.baseline, 'utf8');
+  baselineData = JSON.parse(baselineRaw);
+  manifest = JSON.parse(readFileSync('.harness/manifest.json', 'utf8'));
+} catch (error) {
+  fail(
+    'Cannot read baseline or manifest (' +
+      (error && error.message ? error.message : String(error)) +
+      '). Run harness-kit baseline --apply first.',
+  );
+}
+
+if (
+  !manifest ||
+  !manifest.baseline ||
+  manifest.baseline.path !== opts.baseline ||
+  manifest.baseline.sha256 !== sha256Hex(baselineRaw)
+) {
+  fail(
+    'Baseline hash or path does not match manifest.baseline (modified outside harness-kit baseline?). ' +
+      'Run harness-kit baseline --apply or restore the baseline file.',
+  );
+}
+
+if (
+  !baselineData ||
+  baselineData.version !== 1 ||
+  !baselineData.constraints ||
+  !Array.isArray(baselineData.constraints[opts.id])
+) {
+  fail(
+    'No ratchet baseline entry for ' +
+      opts.id +
+      ' in ' +
+      opts.baseline +
+      '. Run harness-kit baseline --apply.',
+  );
+}
+
+const entries = baselineData.constraints[opts.id];
+for (const entry of entries) {
+  if (!entry || typeof entry.hash !== 'string') {
+    fail('Malformed baseline entry for ' + opts.id + '. Run harness-kit baseline --apply.');
+  }
+}
+
+const root = process.cwd();
+const command = toolCommand(opts.command, opts.extractor);
+const run = spawnSync(command[0], command.slice(1), {
+  cwd: root,
+  encoding: 'utf8',
+  shell: false,
+  maxBuffer: 64 * 1024 * 1024,
+});
+if (run.error) fail('Could not run underlying command: ' + run.error.message);
+
+const extracted = extractViolations(
+  opts.extractor,
+  { exitCode: run.status, stdout: run.stdout || '', stderr: run.stderr || '' },
+  root,
+);
+if ('error' in extracted) fail(extracted.error);
+
+const budget = new Map();
+for (const entry of entries) budget.set(entry.hash, (budget.get(entry.hash) || 0) + 1);
+const newItems = [];
+for (const item of extracted.items) {
+  const remaining = budget.get(item.hash) || 0;
+  if (remaining > 0) budget.set(item.hash, remaining - 1);
+  else newItems.push(item);
+}
+let fixedCount = 0;
+for (const count of budget.values()) fixedCount += count;
+
+if (newItems.length > 0) {
+  console.error(
+    'ratchet: ' +
+      newItems.length +
+      ' new violation(s) for ' +
+      opts.id +
+      ' are not in the baseline (fix them or reduce legacy count before updating baseline):',
+  );
+  for (const item of newItems) console.error('  - ' + item.label);
+  process.exit(1);
+}
+
+console.log(
+  'ratchet: 0 new violations for ' +
+    opts.id +
+    ' (current ' +
+    extracted.items.length +
+    ', baseline ' +
+    entries.length +
+    ', fixed-since-baseline ' +
+    fixedCount +
+    ').',
+);
+`;
+
 export const typescriptTemplates: readonly TemplateDefinition[] = [
+  {
+    id: 'ts/ratchet-wrapper',
+    version: 2,
+    description: 'Zero-dependency ratchet baseline comparison wrapper',
+    render: () => RATCHET_WRAPPER,
+  },
   {
     id: 'repo/agents-md',
     version: 1,

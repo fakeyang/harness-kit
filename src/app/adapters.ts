@@ -38,6 +38,9 @@ export function manifestConstraint(constraint: ConstraintDefinition): ManifestCo
     mode: constraint.mode,
     checkCommand: [...constraint.checkCommand],
     remediation: constraint.remediation,
+    ...(constraint.ratchetExtractor === undefined
+      ? {}
+      : { ratchetExtractor: constraint.ratchetExtractor }),
     selftest: {
       mode: constraint.selftest.mode,
       ...(constraint.selftest.command === undefined

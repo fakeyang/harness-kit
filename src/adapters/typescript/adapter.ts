@@ -12,6 +12,7 @@ import type {
 } from '../../core/types.ts';
 import { executableCommand, typescriptTemplates } from './templates.ts';
 import { computePreset, resolveSelection } from '../../core/selection.ts';
+import { RATCHET_WRAPPER_PATH } from '../../core/ratchet.ts';
 
 const MINIMAL_PRESET_IDS = [
   'ts/lint',
@@ -66,6 +67,7 @@ function catalogFor(packageManager: PackageManagerName): ConstraintDefinition[] 
       },
       files: ['.oxlintrc.json', '.harness/fixtures/lint/good.ts', '.harness/fixtures/lint/bad.ts'],
       packages: ['oxlint'],
+      ratchetExtractor: 'oxlint',
     },
     {
       id: 'ts/format',
@@ -99,6 +101,7 @@ function catalogFor(packageManager: PackageManagerName): ConstraintDefinition[] 
         '.harness/fixtures/format/.prettierignore',
       ],
       packages: ['prettier'],
+      ratchetExtractor: 'prettier',
     },
     {
       id: 'ts/typecheck',
@@ -124,6 +127,7 @@ function catalogFor(packageManager: PackageManagerName): ConstraintDefinition[] 
         '.harness/fixtures/typecheck/tsconfig.bad.json',
       ],
       packages: ['typescript@^6.0.3', '@types/node'],
+      ratchetExtractor: 'tsc',
     },
     {
       id: 'ts/test',
@@ -200,6 +204,7 @@ function catalogFor(packageManager: PackageManagerName): ConstraintDefinition[] 
         '.harness/fixtures/no-empty-catch/bad.ts',
       ],
       packages: ['typescript@^6.0.3'],
+      ratchetExtractor: 'no-empty-catch',
     },
     {
       id: 'repo/agents-md',
@@ -472,6 +477,12 @@ const ALL_FILES: readonly FileSpec[] = [
     templateId: 'repo/github-agents-md',
     ownership: 'seeded',
   },
+  {
+    path: RATCHET_WRAPPER_PATH,
+    templateId: 'ts/ratchet-wrapper',
+    ownership: 'managed',
+    mode: 0o755,
+  },
 ];
 
 const ALL_REQUIRED_PACKAGES = [
@@ -520,16 +531,24 @@ export const typescriptAdapter: StackAdapter = {
     const resolved = resolveSelection(TYPESCRIPT_PRESETS, catalog, selection);
     const includedIds = new Set(resolved.ids);
     const reportIds = new Set(resolved.reportIds);
+    const ratchetIds = new Set(resolved.ratchetIds);
 
     const chosenConstraints = catalog
       .filter((constraint) => includedIds.has(constraint.id))
       .map((constraint) =>
-        reportIds.has(constraint.id) ? { ...constraint, mode: 'report' as const } : constraint,
+        reportIds.has(constraint.id)
+          ? { ...constraint, mode: 'report' as const }
+          : ratchetIds.has(constraint.id)
+            ? { ...constraint, mode: 'ratchet' as const }
+            : constraint,
       );
 
     const neededFiles = new Set<string>(
       chosenConstraints.flatMap((constraint) => constraint.files),
     );
+    if (chosenConstraints.some((constraint) => constraint.mode === 'ratchet')) {
+      neededFiles.add(RATCHET_WRAPPER_PATH);
+    }
     for (const constraint of chosenConstraints) {
       for (const stage of constraint.stages) {
         neededFiles.add(stageFile(stage));

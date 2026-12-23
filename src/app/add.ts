@@ -79,10 +79,12 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
   };
   const adapter = adapterFor(compatibleFacts);
   const reportIds = options.report ?? [];
+  const ratchetIds = options.ratchet ?? [];
 
   validateSelection(adapter, compatibleFacts, {
     constraints: requestedIds,
     ...(reportIds.length > 0 ? { report: reportIds } : {}),
+    ...(ratchetIds.length > 0 ? { ratchet: ratchetIds } : {}),
   });
 
   const existingIds = new Set(manifest.constraints.map((constraint) => constraint.id));
@@ -97,6 +99,7 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
   const addedPlan = adapter.buildPlan(compatibleFacts, {
     constraints: requestedIds,
     ...(reportIds.length > 0 ? { report: reportIds } : {}),
+    ...(ratchetIds.length > 0 ? { ratchet: ratchetIds } : {}),
   });
   const addedIds = addedPlan.constraints.map((constraint) => constraint.id);
   const addedConstraints = addedPlan.constraints.map((constraint) =>
@@ -106,7 +109,13 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
     ...manifest.constraints.map((constraint) => ({ ...constraint })),
     ...addedConstraints,
   ];
-  const context = renderContext(root, manifest.project.name, packageManager, combinedConstraints);
+  const context = renderContext(
+    root,
+    manifest.project.name,
+    packageManager,
+    combinedConstraints,
+    manifest.baseline?.path,
+  );
 
   const nextFiles: ManifestFile[] = manifest.files.map((file) => ({ ...file }));
   const trackedByPath = new Map(nextFiles.map((file) => [file.path, file]));
@@ -147,7 +156,13 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
 
       const content = template.render({
         ...context,
-        constraints: constraintsForRenderedStageFile(root, combinedConstraints, file.path, stage),
+        constraints: constraintsForRenderedStageFile(
+          root,
+          combinedConstraints,
+          file.path,
+          stage,
+          manifest.baseline?.path,
+        ),
       });
       const nextHash = sha256(content);
 
@@ -269,6 +284,15 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
     throw new HarnessError(
       'add-conflict',
       `Refusing to overwrite existing untracked files: ${conflicts.join(', ')}. Resolve them or pass --adopt to keep them unchanged as manual-owned files.`,
+    );
+  }
+
+  const addedRatchetIds = addedConstraints
+    .filter((constraint) => constraint.mode === 'ratchet')
+    .map((constraint) => constraint.id);
+  if (addedRatchetIds.length > 0) {
+    warnings.push(
+      `Added ratchet constraints (${addedRatchetIds.join(', ')}). After installing dependencies run harness-kit baseline --apply to capture their initial baseline; ratchet gates fail closed until baselines exist.`,
     );
   }
 

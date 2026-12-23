@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { commandToText, runCommand } from '../core/commands.ts';
+import { runCommand } from '../core/commands.ts';
+import { expectedWiringText, RATCHET_WRAPPER_PATH, validateBaselineData } from '../core/ratchet.ts';
 import { fileExists, readTextFile } from '../core/files.ts';
 import { sha256 } from '../core/hash.ts';
 import { readManifest } from '../core/manifest.ts';
@@ -37,7 +38,7 @@ function checkWiring(root: string, manifest: ProjectManifest, findings: AuditFin
       );
     }
 
-    const expected = commandToText(constraint.checkCommand);
+    const expected = expectedWiringText(constraint, constraint.mode, manifest.baseline?.path);
 
     for (const stage of constraint.stages) {
       const file = stageFile(stage);
@@ -310,6 +311,86 @@ function checkHooks(root: string, manifest: ProjectManifest, findings: AuditFind
   }
 }
 
+function checkBaseline(root: string, manifest: ProjectManifest, findings: AuditFinding[]): void {
+  const activeRatchetIds = manifest.constraints
+    .filter((constraint) => constraint.mode === 'ratchet' || constraint.pendingMode === 'ratchet')
+    .map((constraint) => constraint.id);
+
+  if (activeRatchetIds.length > 0 && !fileExists(root, RATCHET_WRAPPER_PATH)) {
+    const trackedWrapper = manifest.files.some((file) => file.path === RATCHET_WRAPPER_PATH);
+    addFinding(
+      findings,
+      'error',
+      'ratchet-wrapper-missing',
+      trackedWrapper
+        ? `Ratchet constraints require the wrapper script, but it is missing: ${RATCHET_WRAPPER_PATH}. Restore it from version control (for example git checkout -- ${RATCHET_WRAPPER_PATH}); upgrade/add do not recreate missing tracked files.`
+        : `Ratchet constraints require the wrapper script, but it is missing: ${RATCHET_WRAPPER_PATH}. Run harness-kit upgrade --apply (or add) to generate the wrapper script.`,
+      { path: RATCHET_WRAPPER_PATH },
+    );
+  }
+
+  if (manifest.baseline === undefined) {
+    if (activeRatchetIds.length > 0) {
+      addFinding(
+        findings,
+        'error',
+        'baseline-missing',
+        `Ratchet constraints (${activeRatchetIds.join(', ')}) have no recorded baseline. Run harness-kit baseline --apply to capture the initial baseline.`,
+      );
+    }
+    return;
+  }
+
+  const baselinePath = manifest.baseline.path;
+  if (!fileExists(root, baselinePath)) {
+    addFinding(
+      findings,
+      'error',
+      'baseline-missing',
+      `Ratchet baseline file is missing: ${baselinePath}. Restore it from version control (for example git checkout -- ${baselinePath}); baseline --apply does not re-capture recorded baselines.`,
+      { path: baselinePath },
+    );
+    return;
+  }
+
+  const raw = readTextFile(root, baselinePath);
+  let baselineData: ReturnType<typeof validateBaselineData>;
+  try {
+    baselineData = validateBaselineData(JSON.parse(raw));
+  } catch {
+    addFinding(
+      findings,
+      'error',
+      'baseline-invalid',
+      `Ratchet baseline is not valid version 1 JSON data: ${baselinePath}. Restore it from version control (for example git checkout -- ${baselinePath}).`,
+      { path: baselinePath },
+    );
+    return;
+  }
+
+  if (sha256(raw) !== manifest.baseline.sha256) {
+    addFinding(
+      findings,
+      'error',
+      'baseline-modified',
+      `Ratchet baseline differs from the manifest-recorded hash: ${baselinePath}. Hand-edits to allow new violations are rejected; restore it from version control (for example git checkout -- ${baselinePath}).`,
+      { path: baselinePath },
+    );
+    return;
+  }
+
+  const missing = activeRatchetIds.filter((id) => baselineData.constraints[id] === undefined);
+  if (missing.length > 0) {
+    addFinding(
+      findings,
+      'error',
+      'baseline-missing-constraint',
+      `Ratchet baseline has no entry for constraint(s) ${missing.join(', ')}. Run harness-kit baseline --apply.`,
+      { path: baselinePath },
+    );
+  }
+}
+
 export function auditProject(root: string): AuditReport {
   const manifest = readManifest(root);
   const facts = detectProject(root);
@@ -323,6 +404,7 @@ export function auditProject(root: string): AuditReport {
   checkFiles(root, manifest, adapter, findings);
   checkWiring(root, manifest, findings);
   checkSelftests(root, manifest, findings);
+  checkBaseline(root, manifest, findings);
   checkRequiredPackages(root, manifest, adapter, findings);
   checkHooks(root, manifest, findings);
 

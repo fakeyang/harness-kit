@@ -286,11 +286,30 @@ test('validateManifest rejects invalid enums, duplicates, and escaping paths', (
   );
 
   const invalidPendingMode = structuredClone(base) as unknown as Record<string, unknown>;
-  (invalidPendingMode.constraints as Array<Record<string, unknown>>)[0]!.pendingMode = 'ratchet';
+  (invalidPendingMode.constraints as Array<Record<string, unknown>>)[0]!.pendingMode = 'bogus';
   assert.throws(
     () => validateManifest(invalidPendingMode),
     (error: unknown) => hasErrorCode(error, 'manifest-invalid'),
   );
+
+  const ratchetPendingWithoutExtractor = structuredClone(base) as unknown as Record<
+    string,
+    unknown
+  >;
+  const firstPendingConstraint = (
+    ratchetPendingWithoutExtractor.constraints as Array<Record<string, unknown>>
+  )[0]!;
+  firstPendingConstraint.pendingMode = 'ratchet';
+  delete firstPendingConstraint.ratchetExtractor;
+  assert.throws(
+    () => validateManifest(ratchetPendingWithoutExtractor),
+    (error: unknown) => hasErrorCode(error, 'manifest-invalid'),
+  );
+
+  const validRatchetPending = structuredClone(base);
+  validRatchetPending.constraints[0]!.ratchetExtractor = 'oxlint';
+  validRatchetPending.constraints[0]!.pendingMode = 'ratchet';
+  assert.equal(validateManifest(validRatchetPending).constraints[0]?.pendingMode, 'ratchet');
 
   const validPendingMode = structuredClone(base);
   validPendingMode.constraints[0]!.pendingMode = 'enforce';

@@ -1,5 +1,12 @@
 import { applyChangeSet, type ApplyResult } from '../core/change-set.ts';
 import { commandToText } from '../core/commands.ts';
+import {
+  DEFAULT_RATCHET_BASELINE_PATH,
+  expectedWiringText,
+  RATCHET_TEMPLATE_ID,
+  RATCHET_WRAPPER_PATH,
+  validateBaselineData,
+} from '../core/ratchet.ts';
 import { HarnessError } from '../core/errors.ts';
 import { fileExists, readTextFile } from '../core/files.ts';
 import { sha256 } from '../core/hash.ts';
@@ -39,23 +46,29 @@ interface FileDisposition {
 export interface UpgradeOptions {
   report?: string[];
   enforce?: string[];
+  ratchet?: string[];
 }
 
 export function planUpgrade(root: string, options: UpgradeOptions = {}): UpgradePlan {
   const { manifest, sha256: expectedManifestHash } = readManifestSnapshot(root);
   const enforceIds = new Set(options.enforce ?? []);
   const reportIds = new Set(options.report ?? []);
-  const overlap = [...enforceIds].filter((id) => reportIds.has(id));
+  const ratchetIds = new Set(options.ratchet ?? []);
+  const overlap =
+    enforceIds.size > 0
+      ? [...enforceIds].filter((id) => reportIds.has(id) || ratchetIds.has(id))
+      : [...reportIds].filter((id) => ratchetIds.has(id));
   if (overlap.length > 0) {
     throw new HarnessError(
       'invalid-mode-constraint',
-      `Constraint(s) listed in both --enforce and --report: ${overlap.join(', ')}. Choose one target mode per constraint.`,
+      `Constraint(s) listed in more than one of --enforce, --report, --ratchet: ${overlap.join(', ')}. Choose one target mode per constraint.`,
     );
   }
 
   const requestedModes = new Map<string, ConstraintMode>();
   for (const id of enforceIds) requestedModes.set(id, 'enforce');
   for (const id of reportIds) requestedModes.set(id, 'report');
+  for (const id of ratchetIds) requestedModes.set(id, 'ratchet');
 
   const manifestIds = new Set(manifest.constraints.map((constraint) => constraint.id));
   const unselectedModeIds = [...requestedModes.keys()].filter((id) => !manifestIds.has(id));
@@ -78,6 +91,18 @@ export function planUpgrade(root: string, options: UpgradeOptions = {}): Upgrade
   const catalogById = new Map(catalogConstraints.map((c) => [c.id, c] as const));
   const notices: UpgradeNotice[] = [];
 
+  for (const id of ratchetIds) {
+    const existing = manifest.constraints.find((constraint) => constraint.id === id);
+    if (existing === undefined) continue;
+    const extractor = existing.ratchetExtractor ?? catalogById.get(id)?.ratchetExtractor;
+    if (extractor === undefined || existing.stages.length === 0) {
+      throw new HarnessError(
+        'invalid-ratchet-constraint',
+        `Constraint "${id}" cannot use ratchet mode: it has no supported ratchetExtractor or no declared stages.`,
+      );
+    }
+  }
+
   const candidates: ManifestConstraint[] = manifest.constraints.map((existing) => {
     const current = catalogById.get(existing.id);
     if (current === undefined) {
@@ -88,8 +113,12 @@ export function planUpgrade(root: string, options: UpgradeOptions = {}): Upgrade
       });
       return { ...existing };
     }
+    const refreshed = manifestConstraint(current);
     return {
-      ...manifestConstraint(current),
+      ...refreshed,
+      ...(refreshed.ratchetExtractor === undefined && existing.ratchetExtractor !== undefined
+        ? { ratchetExtractor: existing.ratchetExtractor }
+        : {}),
       mode: existing.mode,
       stages: [...existing.stages],
       ...(existing.pendingMode === undefined ? {} : { pendingMode: existing.pendingMode }),
@@ -191,11 +220,14 @@ export function planUpgrade(root: string, options: UpgradeOptions = {}): Upgrade
 
     const alreadyWired = existing.stages.every((stage) => {
       const path = stageFile(stage);
+      const extractor = existing.ratchetExtractor ?? catalogById.get(existing.id)?.ratchetExtractor;
+      const view =
+        extractor === undefined ? existing : { ...existing, ratchetExtractor: extractor };
       return (
         fileExists(root, path) &&
         hasActiveWiring(
           readTextFile(root, path),
-          commandToText(existing.checkCommand),
+          expectedWiringText(view, newMode, manifest.baseline?.path),
           stage,
           newMode,
         )
@@ -324,7 +356,7 @@ export function planUpgrade(root: string, options: UpgradeOptions = {}): Upgrade
       if (!fileExists(root, file)) return false;
       return hasActiveWiring(
         readTextFile(root, file),
-        commandToText(candidate.checkCommand),
+        expectedWiringText(candidate, candidate.mode, manifest.baseline?.path),
         stage,
         candidate.mode,
       );
@@ -343,7 +375,13 @@ export function planUpgrade(root: string, options: UpgradeOptions = {}): Upgrade
     };
   });
 
-  const context = renderContext(root, manifest.project.name, packageManager, updatedConstraints);
+  const context = renderContext(
+    root,
+    manifest.project.name,
+    packageManager,
+    updatedConstraints,
+    manifest.baseline?.path,
+  );
   const changes: PlannedChange[] = [];
   const updatedFiles: ManifestFile[] = manifest.files.map((file) => ({ ...file }));
 
@@ -372,6 +410,7 @@ export function planUpgrade(root: string, options: UpgradeOptions = {}): Upgrade
                 updatedConstraints,
                 file.path,
                 stage,
+                manifest.baseline?.path,
               ),
             },
       );
@@ -407,7 +446,13 @@ export function planUpgrade(root: string, options: UpgradeOptions = {}): Upgrade
     const preservedConstraints =
       stage === undefined
         ? updatedConstraints
-        : constraintsForRenderedStageFile(root, updatedConstraints, file.path, stage);
+        : constraintsForRenderedStageFile(
+            root,
+            updatedConstraints,
+            file.path,
+            stage,
+            manifest.baseline?.path,
+          );
     const sidecarConstraints = preservedConstraints.map((constraint) => {
       const pending = nextPendingModes.get(constraint.id);
       const usesFile = constraint.stages.some((s) => stageFile(s) === file.path);
@@ -448,6 +493,71 @@ export function planUpgrade(root: string, options: UpgradeOptions = {}): Upgrade
     });
   }
 
+  const needsWrapper = updatedConstraints.some(
+    (constraint) => constraint.mode === 'ratchet' || constraint.pendingMode === 'ratchet',
+  );
+  if (needsWrapper && !fileByPath.has(RATCHET_WRAPPER_PATH)) {
+    const wrapperTemplate = adapter.template(RATCHET_TEMPLATE_ID);
+    if (!fileExists(root, RATCHET_WRAPPER_PATH) && wrapperTemplate !== undefined) {
+      const content = wrapperTemplate.render(context);
+      const nextHash = sha256(content);
+      updatedFiles.push({
+        path: RATCHET_WRAPPER_PATH,
+        templateId: RATCHET_TEMPLATE_ID,
+        templateVersion: wrapperTemplate.version,
+        ownership: 'managed',
+        sha256: nextHash,
+        mode: 0o755,
+      });
+      changes.push({
+        path: RATCHET_WRAPPER_PATH,
+        action: 'create',
+        ownership: 'managed',
+        content,
+        sha256: nextHash,
+        mode: 0o755,
+        reason: 'Generate ratchet baseline wrapper script',
+      });
+    } else if (fileExists(root, RATCHET_WRAPPER_PATH)) {
+      notices.push({
+        kind: 'notify-only',
+        path: RATCHET_WRAPPER_PATH,
+        message: `An untracked file already exists at ${RATCHET_WRAPPER_PATH}; it was left unchanged. Move it aside and re-run upgrade to generate the ratchet wrapper script.`,
+      });
+    }
+  }
+
+  const activeRatchetConstraints = updatedConstraints.filter(
+    (constraint) => constraint.mode === 'ratchet' || constraint.pendingMode === 'ratchet',
+  );
+  if (activeRatchetConstraints.length > 0) {
+    const baselinePath = manifest.baseline?.path ?? DEFAULT_RATCHET_BASELINE_PATH;
+    let baselineHashesValid = false;
+    let existingBaselineIds = new Set<string>();
+    if (fileExists(root, baselinePath) && manifest.baseline !== undefined) {
+      const raw = readTextFile(root, baselinePath);
+      baselineHashesValid = sha256(raw) === manifest.baseline.sha256;
+      try {
+        existingBaselineIds = new Set(
+          Object.keys(validateBaselineData(JSON.parse(raw)).constraints),
+        );
+      } catch {
+        baselineHashesValid = false;
+      }
+    }
+    const missingIds = baselineHashesValid
+      ? activeRatchetConstraints
+          .map((constraint) => constraint.id)
+          .filter((id) => !existingBaselineIds.has(id))
+      : activeRatchetConstraints.map((constraint) => constraint.id);
+    if (missingIds.length > 0) {
+      notices.push({
+        kind: 'baseline-update-required',
+        message: `Ratchet baseline is missing or unrecorded for: ${missingIds.join(', ')}. Run harness-kit baseline --apply after installing dependencies; ratchet gates fail closed until baselines are recorded.`,
+      });
+    }
+  }
+
   const existingConstraintIds = new Set(manifest.constraints.map((constraint) => constraint.id));
   const suggestions: UpgradeSuggestion[] = catalogConstraints
     .filter((constraint) => !existingConstraintIds.has(constraint.id))
@@ -466,12 +576,14 @@ export function planUpgrade(root: string, options: UpgradeOptions = {}): Upgrade
     constraints: updatedConstraints,
     files: updatedFiles,
   };
+  if (!needsWrapper) delete updatedManifest.baseline;
   const manifestChanges =
     changes.length > 0 ||
     manifest.generator.version !== TOOL_VERSION ||
     nextPreset !== manifest.preset ||
     JSON.stringify(updatedConstraints) !== JSON.stringify(manifest.constraints) ||
-    JSON.stringify(updatedFiles) !== JSON.stringify(manifest.files);
+    JSON.stringify(updatedFiles) !== JSON.stringify(manifest.files) ||
+    JSON.stringify(updatedManifest.baseline ?? null) !== JSON.stringify(manifest.baseline ?? null);
 
   return {
     schemaVersion: 1,

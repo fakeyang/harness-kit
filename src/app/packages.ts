@@ -44,6 +44,7 @@ export function renderContext(
   projectName: string,
   packageManager: PackageManagerName,
   constraints: ManifestConstraint[],
+  baselinePath?: string,
 ): RenderContext {
   const spec = readPackageManagerSpec(root, packageManager);
   return {
@@ -51,6 +52,7 @@ export function renderContext(
     packageManager,
     ...(spec === undefined ? {} : { packageManagerSpec: spec }),
     constraints,
+    ...(baselinePath === undefined ? {} : { baselinePath }),
   };
 }
 
