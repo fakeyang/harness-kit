@@ -37,7 +37,7 @@ test('governance preset initializes repo/agents-md without polluting default min
   assert.equal(plan.projectPlan.preset, 'governance');
   assert.deepEqual(
     plan.projectPlan.constraints.map((c) => c.id),
-    ['repo/agents-md'],
+    ['repo/agents-md', 'repo/pr-template', 'repo/issue-templates', 'repo/dependabot'],
   );
   assert.deepEqual(plan.projectPlan.requiredPackages, []);
   assert.equal(plan.projectPlan.installCommand, null);
@@ -45,6 +45,13 @@ test('governance preset initializes repo/agents-md without polluting default min
   assert.equal(plannedPaths.includes('AGENTS.md'), true);
   assert.equal(plannedPaths.includes('.githooks/pre-push'), true);
   assert.equal(plannedPaths.includes('.githooks/pre-commit'), false);
+  assert.equal(plannedPaths.includes('.github/pull_request_template.md'), true);
+  assert.equal(plannedPaths.includes('.github/ISSUE_TEMPLATE/bug.md'), true);
+  assert.equal(plannedPaths.includes('.github/ISSUE_TEMPLATE/feature.md'), true);
+  assert.equal(plannedPaths.includes('.github/ISSUE_TEMPLATE/config.yml'), true);
+  assert.equal(plannedPaths.includes('.github/dependabot.yml'), true);
+  assert.equal(plannedPaths.includes('.github/PULL_REQUEST_TEMPLATE/ai-declaration.md'), false);
+  assert.equal(plannedPaths.includes('.github/AGENTS.md'), false);
 
   const result = initializeProject(root, { preset: 'governance', installHooks: false });
   assert.equal(result.installCommand, null);
@@ -55,7 +62,12 @@ test('governance preset initializes repo/agents-md without polluting default min
   assert.equal(manifest.preset, 'governance');
   assert.deepEqual(
     manifest.constraints.map((c) => `${c.id}:${c.mode}`),
-    ['repo/agents-md:enforce'],
+    [
+      'repo/agents-md:enforce',
+      'repo/pr-template:enforce',
+      'repo/issue-templates:enforce',
+      'repo/dependabot:enforce',
+    ],
   );
   assert.equal(manifest.files.find((f) => f.path === 'AGENTS.md')?.ownership, 'seeded');
   assert.equal((statSync(join(root, 'scripts/check-agents-md.mjs')).mode & 0o111) !== 0, true);
@@ -66,30 +78,144 @@ test('governance preset initializes repo/agents-md without polluting default min
   assert.equal(hook.includes('node scripts/check-agents-md.mjs || true'), false);
   assert.equal(ci.includes('- run: node scripts/check-agents-md.mjs\n'), true);
 
-  assert.deepEqual(auditProject(root).summary, { errors: 0, warnings: 0, info: 0 });
+  const govAudit = auditProject(root);
+  assert.deepEqual(govAudit.summary, { errors: 0, warnings: 0, info: 3 });
+  assert.equal(govAudit.findings.filter((f) => f.code === 'selftest-file').length, 3);
   const selftests = runSelftests(root);
-  assert.equal(selftests.length, 1);
-  assert.equal(selftests[0]?.passed, true);
+  assert.equal(selftests.length, 4);
+  assert.equal(
+    selftests.every((r) => r.passed),
+    true,
+  );
   assert.equal(runCommand(root, ['node', 'scripts/check-agents-md.mjs']).exitCode, 0);
+  assert.equal(readFileSync(join(root, 'AGENTS.md'), 'utf8').includes('- ``'), false);
 
   const prettierConfig = {
     ...PRETTIER_PROJECT_OPTIONS,
     ...(await prettier.resolveConfig(join(root, '.prettierrc.json'))),
   };
+  for (const [file, parser] of [
+    ['AGENTS.md', 'markdown'],
+    ['scripts/check-agents-md.mjs', 'babel'],
+    ['.github/pull_request_template.md', 'markdown'],
+    ['.github/ISSUE_TEMPLATE/bug.md', 'markdown'],
+    ['.github/ISSUE_TEMPLATE/feature.md', 'markdown'],
+    ['.github/ISSUE_TEMPLATE/config.yml', 'yaml'],
+    ['.github/dependabot.yml', 'yaml'],
+  ] as const) {
+    assert.equal(
+      await prettier.check(readFileSync(join(root, file), 'utf8'), {
+        ...prettierConfig,
+        parser,
+      }),
+      true,
+      `expected Prettier-clean template: ${file}`,
+    );
+  }
+});
+
+test('tracked seeded AGENTS.md at template version 1 has no upgrade warning or file change', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { constraints: ['repo/agents-md'], installHooks: false });
+  assert.equal(readManifest(root).files.find((f) => f.path === 'AGENTS.md')?.templateVersion, 1);
+
+  const audit = auditProject(root);
   assert.equal(
-    await prettier.check(readFileSync(join(root, 'AGENTS.md'), 'utf8'), {
-      ...prettierConfig,
-      parser: 'markdown',
+    audit.findings.some((f) => f.code === 'template-update-available'),
+    false,
+  );
+  const upgrade = planUpgrade(root);
+  assert.equal(
+    upgrade.changes.some(
+      (change) => change.path === 'AGENTS.md' || change.path === 'AGENTS.md.new',
+    ),
+    false,
+  );
+});
+
+test('governance file templates satisfy roadmap rules and optional constraints stay out of preset', async (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { preset: 'governance', installHooks: false });
+
+  const prTemplate = readFileSync(join(root, '.github/pull_request_template.md'), 'utf8');
+  for (const heading of ['## Motivation', '## Changes', '## Testing']) {
+    assert.equal(prTemplate.includes(heading), true, heading);
+  }
+  assert.match(prTemplate, /Not verified/i);
+
+  for (const name of ['bug.md', 'feature.md']) {
+    const content = readFileSync(join(root, `.github/ISSUE_TEMPLATE/${name}`), 'utf8');
+    assert.equal(/^type:/m.test(content), false, `${name} must not hardcode GitHub Issue Types`);
+    assert.match(content, /^name: .+$/m);
+    assert.match(content, /^about: .+$/m);
+    assert.equal(
+      await prettier.check(content, { ...PRETTIER_PROJECT_OPTIONS, parser: 'markdown' }),
+      true,
+      `${name} must pass project Prettier options`,
+    );
+    assert.equal(
+      await prettier.check(content, { parser: 'markdown' }),
+      true,
+      `${name} must pass default Prettier options`,
+    );
+  }
+  assert.match(
+    readFileSync(join(root, '.github/ISSUE_TEMPLATE/config.yml'), 'utf8'),
+    /blank_issues_enabled:/,
+  );
+
+  const dependabot = readFileSync(join(root, '.github/dependabot.yml'), 'utf8');
+  assert.match(dependabot, /package-ecosystem: github-actions/);
+  assert.match(dependabot, /package-ecosystem: npm/);
+  assert.equal((dependabot.match(/interval: weekly/g) ?? []).length, 2);
+  assert.equal((dependabot.match(/default-days: 7/g) ?? []).length, 2);
+  assert.equal(dependabot.includes('labels:'), false);
+
+  const minimalRoot = makeTypeScriptProject(t);
+  initializeProject(minimalRoot, { installHooks: false });
+  assert.equal(planAdd(minimalRoot, { constraints: ['repo/pr-ai-declaration'] }).added.length, 1);
+  applyAdd(
+    planAdd(minimalRoot, {
+      constraints: ['repo/pr-ai-declaration', 'repo/github-agents-md'],
+      installHooks: false,
     }),
+  );
+  assert.equal(readManifest(minimalRoot).preset, 'custom');
+  assert.equal(existsSync(join(minimalRoot, '.github/AGENTS.md')), true);
+  assert.equal(
+    existsSync(join(minimalRoot, '.github/PULL_REQUEST_TEMPLATE/ai-declaration.md')),
     true,
   );
   assert.equal(
-    await prettier.check(readFileSync(join(root, 'scripts/check-agents-md.mjs'), 'utf8'), {
-      ...prettierConfig,
-      parser: 'babel',
-    }),
+    runSelftests(minimalRoot, ['repo/pr-ai-declaration', 'repo/github-agents-md']).every(
+      (r) => r.passed,
+    ),
     true,
   );
+  assert.equal(auditProject(minimalRoot).summary.errors, 0);
+  assert.equal(auditProject(minimalRoot).summary.warnings, 0);
+
+  for (const file of ['.github/PULL_REQUEST_TEMPLATE/ai-declaration.md', '.github/AGENTS.md']) {
+    assert.equal(
+      await prettier.check(readFileSync(join(minimalRoot, file), 'utf8'), {
+        ...PRETTIER_PROJECT_OPTIONS,
+        parser: 'markdown',
+      }),
+      true,
+      `expected Prettier-clean optional template: ${file}`,
+    );
+  }
+
+  const retire = applyRetire(
+    planRetire(minimalRoot, { constraints: ['repo/pr-ai-declaration', 'repo/github-agents-md'] }),
+  );
+  assert.equal(retire.left.length, 2);
+  assert.equal(existsSync(join(minimalRoot, '.github/AGENTS.md')), true);
+  assert.equal(
+    existsSync(join(minimalRoot, '.github/PULL_REQUEST_TEMPLATE/ai-declaration.md')),
+    true,
+  );
+  assert.equal(readManifest(minimalRoot).preset, 'minimal');
 });
 
 test('check-agents-md script enforces line budget, non-empty sections, and existing files', (t) => {
@@ -236,7 +362,7 @@ test('existing AGENTS.md is skipped as seeded and checked for governance section
     readManifest(root).files.some((f) => f.path === 'AGENTS.md'),
     false,
   );
-  assert.deepEqual(auditProject(root).summary, { errors: 0, warnings: 0, info: 0 });
+  assert.deepEqual(auditProject(root).summary, { errors: 0, warnings: 0, info: 3 });
   assert.equal(runSelftests(root)[0]?.passed, true);
 
   writeFileSync(join(root, 'AGENTS.md'), '# Owner AGENTS\n\n## Commands\n\n- pnpm test\n');

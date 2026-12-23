@@ -449,9 +449,9 @@ function agentsMd(context: RenderContext): string {
   const install = `${pm} install`;
   const checkLines = [
     ...new Set(
-      (context.constraints ?? []).map(
-        (constraint) => `- \`${commandToText(constraint.checkCommand)}\``,
-      ),
+      (context.constraints ?? [])
+        .filter((constraint) => constraint.checkCommand.length > 0)
+        .map((constraint) => `- \`${commandToText(constraint.checkCommand)}\``),
     ),
   ];
   if (!checkLines.includes(`- \`node scripts/check-agents-md.mjs\``)) {
@@ -597,12 +597,174 @@ const AGENTS_MD_BAD = `# Fixture project
 - Install dependencies: pnpm install
 `;
 
+const PR_TEMPLATE = `## Motivation
+
+<!-- Why is this change needed? What problem does it solve? -->
+
+## Changes
+
+<!-- What changed, and why is this approach used? -->
+
+## Testing
+
+<!-- Commands run and their results (for example tests, lint, and typecheck). -->
+
+- [ ] Relevant project checks pass locally
+- [ ] Edge cases and failure paths were considered
+
+### Not verified
+
+<!-- List what was not verified and why (environment, cost, or missing fixtures), or write "None". -->
+`;
+
+const PR_AI_DECLARATION_TEMPLATE = `## Motivation
+
+<!-- Why is this change needed? -->
+
+## Changes
+
+<!-- What changed, and why this approach? -->
+
+## Testing
+
+<!-- Commands run and their results. -->
+
+### Not verified
+
+<!-- What was not verified and why, or write "None". -->
+
+## AI assistance declaration
+
+| Item                          | Details                                                      |
+| ----------------------------- | ------------------------------------------------------------ |
+| AI agent used                 | <!-- Tool/model and version, or "none" -->                   |
+| Scope of AI contribution      | <!-- Files or sections drafted or modified by AI -->         |
+| Human review and verification | <!-- What a human checked independently of the AI output --> |
+`;
+
+const ISSUE_TEMPLATE_BUG = `---
+name: Bug report
+about: Report a reproducible bug or unexpected behavior
+---
+
+## Summary
+
+<!-- What happened, and what did you expect instead? -->
+
+## Steps to reproduce
+
+1. <!-- Step 1 -->
+2. <!-- Step 2 -->
+
+## Environment
+
+<!-- OS, Node.js version, package manager and version. -->
+
+## Logs and evidence
+
+<!-- Paste relevant error output. Redact secrets, tokens, and personal data. -->
+`;
+
+const ISSUE_TEMPLATE_FEATURE = `---
+name: Feature request
+about: Suggest an improvement or new capability
+---
+
+## Problem or motivation
+
+<!-- What user or maintainer problem does this solve? -->
+
+## Proposed change
+
+<!-- What should change? Keep the desired outcome concrete. -->
+
+## Alternatives considered
+
+<!-- Other approaches or workarounds you weighed. -->
+
+## Additional context
+
+<!-- Links, examples, or constraints (optional). -->
+`;
+
+const ISSUE_TEMPLATE_CONFIG = `blank_issues_enabled: true
+`;
+
+const DEPENDABOT_CONFIG = `version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+`;
+
+const GITHUB_AGENTS_MD = `# GitHub configuration conventions
+
+Instructions for agents editing files under \`.github/\`.
+
+- Preserve existing required CI job names (for example \`checks\`) and triggers unless the owner explicitly approves renaming them.
+- Keep workflow permissions minimal (\`permissions: contents: read\` or narrower job-level scopes); do not add broad write tokens or expose secrets to untrusted pull requests.
+- Do not weaken hook or CI gates with \`|| true\`, \`continue-on-error: true\`, or skipped checks for constraints marked \`enforce\` in \`.harness/manifest.json\`.
+- Keep Dependabot \`cooldown\` and \`schedule.interval\` settings explicit; do not add organization-internal labels or registry credentials.
+- Edit \`.harness/manifest.json\` only through the harness-kit CLI, never by hand.
+`;
+
 export const typescriptTemplates: readonly TemplateDefinition[] = [
   {
     id: 'repo/agents-md',
     version: 1,
     description: 'Seeded project AGENTS.md skeleton',
     render: (context) => agentsMd(context),
+  },
+  {
+    id: 'repo/pr-template',
+    version: 1,
+    description: 'Seeded pull request template',
+    render: () => PR_TEMPLATE,
+  },
+  {
+    id: 'repo/pr-ai-declaration',
+    version: 1,
+    description: 'Seeded optional pull request template with AI declaration',
+    render: () => PR_AI_DECLARATION_TEMPLATE,
+  },
+  {
+    id: 'repo/issue-template-bug',
+    version: 1,
+    description: 'Seeded bug report issue template',
+    render: () => ISSUE_TEMPLATE_BUG,
+  },
+  {
+    id: 'repo/issue-template-feature',
+    version: 1,
+    description: 'Seeded feature request issue template',
+    render: () => ISSUE_TEMPLATE_FEATURE,
+  },
+  {
+    id: 'repo/issue-template-config',
+    version: 1,
+    description: 'Seeded issue template chooser config',
+    render: () => ISSUE_TEMPLATE_CONFIG,
+  },
+  {
+    id: 'repo/dependabot',
+    version: 1,
+    description: 'Seeded Dependabot configuration with weekly schedule and cooldown',
+    render: () => DEPENDABOT_CONFIG,
+  },
+  {
+    id: 'repo/github-agents-md',
+    version: 1,
+    description: 'Seeded .github/AGENTS.md CI and governance conventions',
+    render: () => GITHUB_AGENTS_MD,
   },
   {
     id: 'repo/check-agents-md',

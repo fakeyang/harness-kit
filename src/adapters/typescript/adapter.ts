@@ -24,8 +24,21 @@ const MINIMAL_PRESET_IDS = [
 
 const TYPESCRIPT_PRESETS = [
   { name: 'minimal', constraints: MINIMAL_PRESET_IDS },
-  { name: 'governance', constraints: ['repo/agents-md'] },
+  {
+    name: 'governance',
+    constraints: ['repo/agents-md', 'repo/pr-template', 'repo/issue-templates', 'repo/dependabot'],
+  },
 ];
+
+const PULL_REQUEST_TEMPLATE_FILES = ['.github/pull_request_template.md'];
+const ISSUE_TEMPLATE_FILES = [
+  '.github/ISSUE_TEMPLATE/bug.md',
+  '.github/ISSUE_TEMPLATE/feature.md',
+  '.github/ISSUE_TEMPLATE/config.yml',
+];
+const DEPENDABOT_FILES = ['.github/dependabot.yml'];
+const PR_AI_DECLARATION_FILES = ['.github/PULL_REQUEST_TEMPLATE/ai-declaration.md'];
+const GITHUB_AGENTS_MD_FILES = ['.github/AGENTS.md'];
 
 function catalogFor(packageManager: PackageManagerName): ConstraintDefinition[] {
   return [
@@ -214,6 +227,76 @@ function catalogFor(packageManager: PackageManagerName): ConstraintDefinition[] 
       ],
       packages: [],
     },
+    {
+      id: 'repo/pr-template',
+      title: 'Pull request template',
+      description:
+        'Provide a seeded pull request template covering Motivation, Changes, Testing, and unverified items.',
+      category: 'docs',
+      stages: [],
+      mode: 'enforce',
+      checkCommand: [],
+      remediation: 'Restore or fill in .github/pull_request_template.md.',
+      selftest: { mode: 'file', files: [...PULL_REQUEST_TEMPLATE_FILES] },
+      files: [...PULL_REQUEST_TEMPLATE_FILES],
+      packages: [],
+    },
+    {
+      id: 'repo/issue-templates',
+      title: 'Issue templates',
+      description:
+        'Provide bug, feature, and issue chooser templates without GitHub Issue Types dependencies.',
+      category: 'docs',
+      stages: [],
+      mode: 'enforce',
+      checkCommand: [],
+      remediation: 'Restore the missing issue template files under .github/ISSUE_TEMPLATE/.',
+      selftest: { mode: 'file', files: [...ISSUE_TEMPLATE_FILES] },
+      files: [...ISSUE_TEMPLATE_FILES],
+      packages: [],
+    },
+    {
+      id: 'repo/dependabot',
+      title: 'Dependabot updates with cooldown',
+      description:
+        'Keep GitHub Actions and npm dependencies updated weekly with a 7-day release cooldown.',
+      category: 'security',
+      stages: [],
+      mode: 'enforce',
+      checkCommand: [],
+      remediation: 'Restore .github/dependabot.yml with weekly schedule and cooldown settings.',
+      selftest: { mode: 'file', files: [...DEPENDABOT_FILES] },
+      files: [...DEPENDABOT_FILES],
+      packages: [],
+    },
+    {
+      id: 'repo/pr-ai-declaration',
+      title: 'Optional PR template with AI declaration',
+      description:
+        'Provide a separate selectable pull request template under .github/PULL_REQUEST_TEMPLATE/ with an AI assistance declaration table.',
+      category: 'docs',
+      stages: [],
+      mode: 'enforce',
+      checkCommand: [],
+      remediation: 'Restore .github/PULL_REQUEST_TEMPLATE/ai-declaration.md.',
+      selftest: { mode: 'file', files: [...PR_AI_DECLARATION_FILES] },
+      files: [...PR_AI_DECLARATION_FILES],
+      packages: [],
+    },
+    {
+      id: 'repo/github-agents-md',
+      title: 'GitHub directory agent conventions',
+      description:
+        'Provide a seeded .github/AGENTS.md with CI job-name, least-privilege, and Dependabot guardrails.',
+      category: 'docs',
+      stages: [],
+      mode: 'enforce',
+      checkCommand: [],
+      remediation: 'Restore .github/AGENTS.md.',
+      selftest: { mode: 'file', files: [...GITHUB_AGENTS_MD_FILES] },
+      files: [...GITHUB_AGENTS_MD_FILES],
+      packages: [],
+    },
   ];
 }
 
@@ -353,6 +436,41 @@ const ALL_FILES: readonly FileSpec[] = [
     path: '.harness/fixtures/agents-md/bad.md',
     templateId: 'repo/agents-md-bad',
     ownership: 'managed',
+  },
+  {
+    path: '.github/pull_request_template.md',
+    templateId: 'repo/pr-template',
+    ownership: 'seeded',
+  },
+  {
+    path: '.github/ISSUE_TEMPLATE/bug.md',
+    templateId: 'repo/issue-template-bug',
+    ownership: 'seeded',
+  },
+  {
+    path: '.github/ISSUE_TEMPLATE/feature.md',
+    templateId: 'repo/issue-template-feature',
+    ownership: 'seeded',
+  },
+  {
+    path: '.github/ISSUE_TEMPLATE/config.yml',
+    templateId: 'repo/issue-template-config',
+    ownership: 'seeded',
+  },
+  {
+    path: '.github/dependabot.yml',
+    templateId: 'repo/dependabot',
+    ownership: 'seeded',
+  },
+  {
+    path: '.github/PULL_REQUEST_TEMPLATE/ai-declaration.md',
+    templateId: 'repo/pr-ai-declaration',
+    ownership: 'seeded',
+  },
+  {
+    path: '.github/AGENTS.md',
+    templateId: 'repo/github-agents-md',
+    ownership: 'seeded',
   },
 ];
 
