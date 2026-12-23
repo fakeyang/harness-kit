@@ -8,12 +8,14 @@ import { applyUpgrade, planUpgrade } from '../app/upgrade.ts';
 import { applyResolve, planResolve } from '../app/resolve.ts';
 import { applyAdd, planAdd } from '../app/add.ts';
 import { applyRetire, planRetire } from '../app/retire.ts';
+import { applyBaseline, planBaseline } from '../app/baseline.ts';
 import { HarnessError } from '../core/errors.ts';
 import { TOOL_NAME, TOOL_VERSION } from '../core/types.ts';
 import { parseArgs, selectionFromOptions } from './args.ts';
 import {
   addText,
   auditText,
+  baselinePlanText,
   helpText,
   initText,
   inspectText,
@@ -137,6 +139,7 @@ function main(): void {
         const plan = planUpgrade(options.root, {
           ...(options.report.length > 0 ? { report: options.report } : {}),
           ...(options.enforce.length > 0 ? { enforce: options.enforce } : {}),
+          ...(options.ratchet.length > 0 ? { ratchet: options.ratchet } : {}),
         });
         const applied = options.apply ? applyUpgrade(plan) : null;
         const selftests = options.selftest && applied !== null ? runSelftests(options.root) : null;
@@ -147,6 +150,19 @@ function main(): void {
         }
         if (selftests !== null && selftests.some((result) => !result.passed)) {
           process.exitCode = 1;
+        }
+        break;
+      }
+      case 'baseline': {
+        const plan = planBaseline(
+          options.root,
+          options.constraints.length > 0 ? { constraints: options.constraints } : {},
+        );
+        const applied = options.apply ? applyBaseline(plan) : null;
+        if (options.json) {
+          printJson({ plan, applied });
+        } else {
+          process.stdout.write(baselinePlanText(plan, applied));
         }
         break;
       }

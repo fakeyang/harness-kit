@@ -18,6 +18,7 @@ import { configuredHooksPath, hasLocalHookFiles } from './hooks.ts';
 import { renderContext } from './packages.ts';
 import { stageFile } from '../core/stages.ts';
 import { constraintsForRenderedStageFile } from './wiring.ts';
+import { RATCHET_WRAPPER_PATH } from '../core/ratchet.ts';
 
 export interface RetireOptions {
   constraints: string[];
@@ -139,7 +140,13 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
   }
 
   const retiredFilesUnion = new Set<string>(retiredCatalogDefs.flatMap((def) => def.files));
-  const context = renderContext(root, manifest.project.name, packageManager, remaining);
+  const context = renderContext(
+    root,
+    manifest.project.name,
+    packageManager,
+    remaining,
+    manifest.baseline?.path,
+  );
 
   const changes = new Map<string, PlannedChange>();
   const nextFiles: ManifestFile[] = [];
@@ -148,9 +155,14 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
 
   for (const file of manifest.files) {
     const isStagePath = STAGE_PATHS.has(file.path);
-    const stillNeeded = isStagePath
-      ? neededStagePaths.has(file.path)
-      : neededNonStagePaths.has(file.path);
+    const isWrapper = file.path === RATCHET_WRAPPER_PATH;
+    const stillNeeded = isWrapper
+      ? remaining.some(
+          (constraint) => constraint.mode === 'ratchet' || constraint.pendingMode === 'ratchet',
+        )
+      : isStagePath
+        ? neededStagePaths.has(file.path)
+        : neededNonStagePaths.has(file.path);
 
     if (stillNeeded) {
       if (!isStagePath) {
@@ -182,7 +194,13 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
 
       const content = template.render({
         ...context,
-        constraints: constraintsForRenderedStageFile(root, remaining, file.path, stage),
+        constraints: constraintsForRenderedStageFile(
+          root,
+          remaining,
+          file.path,
+          stage,
+          manifest.baseline?.path,
+        ),
       });
       const nextHash = sha256(content);
 
@@ -293,7 +311,7 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
       continue;
     }
 
-    const attributable = isStagePath || retiredFilesUnion.has(file.path);
+    const attributable = isStagePath || isWrapper || retiredFilesUnion.has(file.path);
     if (!attributable) {
       nextFiles.push({ ...file });
       continue;
@@ -372,6 +390,9 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
   };
   if (nextHooks === undefined) {
     delete nextManifest.hooks;
+  }
+  if (!remaining.some((c) => c.mode === 'ratchet' || c.pendingMode === 'ratchet')) {
+    delete nextManifest.baseline;
   }
 
   let removedPackages: string[] = [];

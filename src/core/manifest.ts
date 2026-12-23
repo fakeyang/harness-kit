@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { resolveInsideRoot } from './paths.ts';
+import { isRatchetExtractor } from './ratchet.ts';
 import { MANIFEST_PATH, MANIFEST_SCHEMA_VERSION, TOOL_NAME, TOOL_VERSION } from './types.ts';
 import type {
   ManifestConstraint,
@@ -153,6 +154,12 @@ function validateConstraint(value: unknown): ManifestConstraint {
         'File selftests require stages: [] and checkCommand: [].',
       );
     }
+    if (value.ratchetExtractor !== undefined) {
+      throw new HarnessError(
+        'manifest-invalid',
+        'Pure-file constraints with empty checkCommand cannot declare ratchetExtractor.',
+      );
+    }
   } else if (!isCommand(checkCommand)) {
     throw new HarnessError(
       'manifest-invalid',
@@ -160,14 +167,22 @@ function validateConstraint(value: unknown): ManifestConstraint {
     );
   }
 
+  if (value.ratchetExtractor !== undefined && !isRatchetExtractor(value.ratchetExtractor)) {
+    throw new HarnessError(
+      'manifest-invalid',
+      `Constraint ratchetExtractor must be one of: ${['oxlint', 'prettier', 'tsc', 'no-empty-catch'].join(', ')}.`,
+    );
+  }
+
   if (
     value.pendingMode !== undefined &&
     value.pendingMode !== 'enforce' &&
-    value.pendingMode !== 'report'
+    value.pendingMode !== 'report' &&
+    value.pendingMode !== 'ratchet'
   ) {
     throw new HarnessError(
       'manifest-invalid',
-      'Constraint pendingMode must be "enforce" or "report" when present.',
+      'Constraint pendingMode must be "enforce", "report", or "ratchet" when present.',
     );
   }
   if (value.pendingMode !== undefined && value.stages.length === 0) {
@@ -177,17 +192,32 @@ function validateConstraint(value: unknown): ManifestConstraint {
     );
   }
 
+  const mode = value.mode;
+  const pendingMode = value.pendingMode;
+  if (
+    (mode === 'ratchet' || pendingMode === 'ratchet') &&
+    (value.ratchetExtractor === undefined || value.stages.length === 0)
+  ) {
+    throw new HarnessError(
+      'manifest-invalid',
+      'Ratchet mode requires ratchetExtractor and at least one declared stage.',
+    );
+  }
+
   return {
     id: value.id,
     title: value.title,
     category: value.category as ManifestConstraint['category'],
     stages: value.stages as ManifestConstraint['stages'],
-    mode: value.mode,
+    mode,
     checkCommand,
     remediation: value.remediation,
     selftest,
-    ...(value.pendingMode === 'enforce' || value.pendingMode === 'report'
-      ? { pendingMode: value.pendingMode }
+    ...(isRatchetExtractor(value.ratchetExtractor)
+      ? { ratchetExtractor: value.ratchetExtractor }
+      : {}),
+    ...(pendingMode === 'enforce' || pendingMode === 'report' || pendingMode === 'ratchet'
+      ? { pendingMode }
       : {}),
   };
 }
@@ -237,6 +267,17 @@ export function clearPendingMergeTarget(file: ManifestFile): ManifestFile {
   const next = { ...file };
   delete next.pendingMergeTargetSha256;
   return next;
+}
+
+function isValidBaselineField(value: unknown): value is NonNullable<ProjectManifest['baseline']> {
+  return (
+    isRecord(value) &&
+    typeof value.path === 'string' &&
+    isRelativePath(value.path) &&
+    value.path !== MANIFEST_PATH &&
+    typeof value.sha256 === 'string' &&
+    value.sha256.length > 0
+  );
 }
 
 export function clearPendingMode(constraint: ManifestConstraint): ManifestConstraint {
@@ -289,6 +330,12 @@ export function validateManifest(value: unknown): ProjectManifest {
   if (new Set(files.map((file) => file.path)).size !== files.length) {
     throw new HarnessError('manifest-invalid', 'Manifest contains duplicate file paths.');
   }
+  if (value.baseline !== undefined && !isValidBaselineField(value.baseline)) {
+    throw new HarnessError(
+      'manifest-invalid',
+      'Manifest baseline must have a project-relative path (other than manifest.json) and a non-empty sha256.',
+    );
+  }
 
   return {
     schemaVersion: MANIFEST_SCHEMA_VERSION,
@@ -312,6 +359,7 @@ export function validateManifest(value: unknown): ProjectManifest {
           },
         }
       : {}),
+    ...(isValidBaselineField(value.baseline) ? { baseline: value.baseline } : {}),
   };
 }
 

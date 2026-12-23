@@ -11,6 +11,7 @@ export interface CliOptions {
   exclude: string[];
   report: string[];
   enforce: string[];
+  ratchet: string[];
   preset: string | undefined;
   adopt: boolean;
   paths: string[];
@@ -30,12 +31,14 @@ const COMMANDS = new Set([
   'audit',
   'upgrade',
   'resolve',
+  'baseline',
 ]);
 const LIST_FLAG_FIELDS = {
   '--constraints': 'constraints',
   '--exclude': 'exclude',
   '--report': 'report',
   '--enforce': 'enforce',
+  '--ratchet': 'ratchet',
   '--path': 'paths',
 } as const;
 
@@ -70,6 +73,7 @@ export function parseArgs(argv: string[]): CliOptions {
     exclude: [],
     report: [],
     enforce: [],
+    ratchet: [],
     preset: undefined,
     adopt: false,
     paths: [],
@@ -182,18 +186,27 @@ export function parseArgs(argv: string[]): CliOptions {
       'add',
       'retire',
       'selftest',
+      'baseline',
     ]);
     checkAllowed(options.exclude.length > 0, '--exclude', ['plan', 'init']);
     checkAllowed(options.preset !== undefined, '--preset', ['plan', 'init']);
     checkAllowed(options.report.length > 0, '--report', ['plan', 'init', 'add', 'upgrade']);
     checkAllowed(options.enforce.length > 0, '--enforce', ['upgrade']);
-    if (
-      options.enforce.some((id) => options.report.includes(id)) &&
-      options.command === 'upgrade'
-    ) {
-      options.errors.push(
-        '--enforce and --report must not specify the same constraint id in one upgrade.',
-      );
+    checkAllowed(options.ratchet.length > 0, '--ratchet', ['plan', 'init', 'add', 'upgrade']);
+    if (options.command === 'upgrade') {
+      for (const [leftLabel, left, rightLabel, right] of [
+        ['--enforce', options.enforce, '--report', options.report],
+        ['--enforce', options.enforce, '--ratchet', options.ratchet],
+        ['--report', options.report, '--ratchet', options.ratchet],
+      ] as const) {
+        if (left.some((id) => right.includes(id))) {
+          options.errors.push(
+            `${leftLabel} and ${rightLabel} must not specify the same constraint id in one upgrade.`,
+          );
+        }
+      }
+    } else if (options.ratchet.some((id) => options.report.includes(id))) {
+      options.errors.push('--ratchet and --report must not specify the same constraint id.');
     }
     checkAllowed(options.adopt, '--adopt', ['init', 'add']);
     checkAllowed(!options.installHooks, '--no-hooks', ['init', 'add']);
@@ -202,7 +215,7 @@ export function parseArgs(argv: string[]): CliOptions {
     if (options.selftest && !options.apply) {
       options.errors.push('--selftest requires --apply.');
     }
-    checkAllowed(options.apply, '--apply', ['upgrade', 'resolve', 'add', 'retire']);
+    checkAllowed(options.apply, '--apply', ['upgrade', 'resolve', 'add', 'retire', 'baseline']);
   }
 
   return options;
@@ -213,6 +226,7 @@ export function selectionFromOptions(options: CliOptions): SelectionOptions {
     ...(options.constraints.length > 0 ? { constraints: options.constraints } : {}),
     ...(options.exclude.length > 0 ? { exclude: options.exclude } : {}),
     ...(options.report.length > 0 ? { report: options.report } : {}),
+    ...(options.ratchet.length > 0 ? { ratchet: options.ratchet } : {}),
     ...(options.preset === undefined ? {} : { preset: options.preset }),
   };
 }

@@ -9,6 +9,7 @@ import type {
 export interface ResolvedSelection {
   ids: string[];
   reportIds: string[];
+  ratchetIds: string[];
 }
 
 function defaultPreset(presets: readonly PresetDefinition[]): PresetDefinition | undefined {
@@ -82,7 +83,36 @@ export function resolveSelection(
     }
   }
 
-  return { ids, reportIds };
+  const ratchetIds = [...new Set(selection.ratchet ?? [])];
+  const ratchetSet = new Set(ratchetIds);
+  const overlap = [...ratchetSet].filter((id) => reportIds.includes(id));
+  if (overlap.length > 0) {
+    throw new HarnessError(
+      'invalid-ratchet-constraint',
+      `Constraint(s) cannot be both --report and --ratchet: ${overlap.join(', ')}.`,
+    );
+  }
+  const catalogById = new Map(catalog.map((constraint) => [constraint.id, constraint]));
+  for (const id of ratchetIds) {
+    const def = catalogById.get(id);
+    if (!selectedIds.has(id)) {
+      throw new HarnessError(
+        'invalid-ratchet-constraint',
+        `Constraint "${id}" in --ratchet must be one of the selected constraints. Available: ${available}.`,
+      );
+    }
+    if (def?.ratchetExtractor === undefined || def.stages.length === 0) {
+      throw new HarnessError(
+        'invalid-ratchet-constraint',
+        `Constraint "${id}" does not support ratchet mode (supported: ${catalog
+          .filter((c) => c.ratchetExtractor !== undefined && c.stages.length > 0)
+          .map((c) => c.id)
+          .join(', ')}).`,
+      );
+    }
+  }
+
+  return { ids, reportIds, ratchetIds };
 }
 
 export function computePreset(

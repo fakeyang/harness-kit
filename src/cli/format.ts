@@ -7,6 +7,7 @@ import type { planUpgrade, applyUpgrade } from '../app/upgrade.ts';
 import type { planResolve, applyResolve } from '../app/resolve.ts';
 import type { AddPlan, applyAdd } from '../app/add.ts';
 import type { RetirePlan, applyRetire } from '../app/retire.ts';
+import type { BaselinePlan, applyBaseline } from '../app/baseline.ts';
 import { TOOL_NAME, TOOL_VERSION } from '../core/types.ts';
 
 export function printJson(value: unknown): void {
@@ -29,15 +30,17 @@ Commands:
   audit      Check file drift, wiring, executable modes, packages, and self-tests
   upgrade    Compare the manifest with the current catalog; use --apply to write
   resolve    Record resolved merge sidecars into the manifest; use --apply to write
+  baseline   Capture initial or shrink existing ratchet baselines; use --apply to write
 
 Options:
   --root <path>          Project root (default: current directory)
   --json                 Machine-readable output
-  --apply                Apply an upgrade, add, retire, or resolve plan
+  --apply                Apply an upgrade, add, retire, resolve, or baseline plan
   --selftest             With upgrade/add/retire --apply, run selftests after applying
-  --constraints <ids>    Constraint ids to include (plan/init/add), retire (retire), or run (selftest)
+  --constraints <ids>    Constraint ids to include (plan/init/add), retire (retire), run (selftest), or baseline (baseline)
   --exclude <ids>        Comma-separated constraint ids to exclude (plan/init)
   --report <ids>         Run selected constraints in report mode (plan/init/add) or switch manifest constraints to report mode (upgrade)
+  --ratchet <ids>        Run ratchet-capable selected constraints in ratchet mode (plan/init/add) or switch to ratchet mode (upgrade)
   --enforce <ids>        Switch manifest constraints to enforce mode (upgrade)
   --preset <name>        Preset name: minimal or governance (plan/init; subsets default to preset "custom")
   --adopt                With init/add, keep conflicting files unchanged and track as manual
@@ -212,6 +215,38 @@ export function upgradeText(
     lines.push('', 'Selftests after upgrade:', ...selftestLines(selftests));
   }
 
+  return `${lines.join('\n')}\n`;
+}
+
+export function baselinePlanText(
+  plan: BaselinePlan,
+  applied: ReturnType<typeof applyBaseline> | null,
+): string {
+  const lines = [
+    `${applied === null ? 'Baseline plan (dry run)' : 'Applied ratchet baseline update'} for ${plan.root}`,
+    `Baseline file: ${plan.baselinePath}`,
+  ];
+  for (const item of plan.constraints) {
+    if (item.initialized) {
+      lines.push(
+        `  - ${item.constraintId}: initialize baseline with ${item.baselineAfter} violation(s)`,
+      );
+    } else {
+      lines.push(
+        `  - ${item.constraintId}: shrink baseline ${item.baselineBefore} -> ${item.baselineAfter} (removed ${item.removed}, current ${item.current}, unabsorbed new ${item.unabsorbedNew})`,
+      );
+    }
+  }
+  for (const warning of plan.warnings) lines.push(`Warning: ${warning}`);
+
+  if (applied !== null) {
+    lines.push(
+      '',
+      `Wrote ${applied.applied.length} file(s). Audit after baseline: ${applied.audit.summary.errors} error(s), ${applied.audit.summary.warnings} warning(s).`,
+    );
+  } else {
+    lines.push('', 'Dry run. Re-run with --apply to write the baseline and manifest.');
+  }
   return `${lines.join('\n')}\n`;
 }
 

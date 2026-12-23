@@ -1,5 +1,5 @@
-import { commandToText } from '../core/commands.ts';
 import { fileExists, readTextFile } from '../core/files.ts';
+import { expectedWiringText } from '../core/ratchet.ts';
 import type { ConstraintMode, ConstraintStage, ManifestConstraint } from '../core/types.ts';
 
 function withoutTrailingComment(line: string): string {
@@ -98,6 +98,7 @@ export function constraintsForRenderedStageFile(
   constraints: ManifestConstraint[],
   path: string,
   stage: ConstraintStage,
+  baselinePath?: string,
 ): ManifestConstraint[] {
   const content = fileExists(root, path) ? readTextFile(root, path) : undefined;
   return constraints.map((constraint) => {
@@ -106,7 +107,7 @@ export function constraintsForRenderedStageFile(
       content !== undefined &&
       hasActiveWiring(
         content,
-        commandToText(constraint.checkCommand),
+        expectedWiringText(constraint, constraint.pendingMode, baselinePath),
         stage,
         constraint.pendingMode,
       )

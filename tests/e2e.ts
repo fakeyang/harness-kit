@@ -591,3 +591,138 @@ test('CLI init with CI-only constraints omits local hook files and manifest.hook
     [['ci']],
   );
 });
+
+test(
+  'ratchet rollout: init --ratchet lint+typecheck -> baseline capture -> hooks block only new violations -> enforce/ratchet roundtrip',
+  { timeout: 300_000 },
+  (t) => {
+    const root = makeCleanProject(t, 'ratchet', 'pnpm@12.6.0');
+    runOk(['git', 'init', '-q'], root);
+    rmSync(join(root, 'src', 'index.test.ts'));
+    const legacyPath = join(root, 'src', 'legacy.ts');
+    const legacyTypePath = join(root, 'src', 'legacy-type.ts');
+    writeFileSync(legacyPath, 'debugger;\nexport const legacyValue = 1;\n');
+    writeFileSync(legacyTypePath, "export const legacyCount: number = 'not-a-number';\n");
+
+    const init = cliJson<{
+      warnings: string[];
+      requiredPackages: string[];
+    }>(
+      [
+        'init',
+        '--root',
+        root,
+        '--constraints',
+        'ts/lint,ts/typecheck',
+        '--ratchet',
+        'ts/lint,ts/typecheck',
+      ],
+      root,
+    );
+    assert.deepEqual([...init.requiredPackages].sort(), [
+      '@types/node',
+      'oxlint',
+      'typescript@^6.0.3',
+    ]);
+    assert.equal(
+      init.warnings.some((w) => w.includes('baseline --apply')),
+      true,
+    );
+
+    runOk(['pnpm', 'add', '-D', ...init.requiredPackages], root, 300_000);
+
+    const preBaselineAudit = run(
+      [process.execPath, CLI_PATH, 'audit', '--root', root, '--json'],
+      root,
+    );
+    assert.equal(preBaselineAudit.exitCode, 1);
+    const preAuditReport = JSON.parse(preBaselineAudit.stdout) as AuditReport;
+    assert.equal(
+      preAuditReport.findings
+        .filter((f) => f.severity === 'error')
+        .every((f) => f.code === 'baseline-missing'),
+      true,
+    );
+
+    const preCommitPath = join(root, '.githooks', 'pre-commit');
+    const prePushPath = join(root, '.githooks', 'pre-push');
+    assert.notEqual(run([preCommitPath], root).exitCode, 0);
+    assert.notEqual(run([prePushPath], root).exitCode, 0);
+
+    const dryBaseline = cliJson<{
+      applied: null;
+      plan: {
+        constraints: Array<{ constraintId: string; initialized: boolean; baselineAfter: number }>;
+      };
+    }>(['baseline', '--root', root], root);
+    assert.equal(dryBaseline.applied, null);
+    assert.equal(dryBaseline.plan.constraints.length, 2);
+    for (const summary of dryBaseline.plan.constraints) {
+      assert.equal(summary.initialized, true);
+      assert.equal(summary.baselineAfter, 1);
+    }
+
+    const appliedBaseline = cliJson<{
+      applied: { audit: AuditReport } | null;
+    }>(['baseline', '--root', root, '--apply'], root);
+    assert.notEqual(appliedBaseline.applied, null);
+    assert.equal(appliedBaseline.applied?.audit.summary.errors, 0);
+    assertCleanAudit(root);
+
+    const allowedCommitHook = run([preCommitPath], root);
+    assert.equal(
+      allowedCommitHook.exitCode,
+      0,
+      `${allowedCommitHook.stdout}\n${allowedCommitHook.stderr}`,
+    );
+    const allowedPushHook = run([prePushPath], root);
+    assert.equal(
+      allowedPushHook.exitCode,
+      0,
+      `${allowedPushHook.stdout}\n${allowedPushHook.stderr}`,
+    );
+
+    const extraPath = join(root, 'src', 'new-bad.ts');
+    writeFileSync(extraPath, 'debugger;\n');
+    const blockedHook = run([preCommitPath], root);
+    assert.notEqual(blockedHook.exitCode, 0);
+    assert.equal(
+      `${blockedHook.stdout}\n${blockedHook.stderr}`.includes('new violation'),
+      true,
+      `${blockedHook.stdout}\n${blockedHook.stderr}`,
+    );
+    rmSync(extraPath);
+    assert.equal(run([preCommitPath], root).exitCode, 0);
+
+    const extraTypePath = join(root, 'src', 'new-type-error.ts');
+    writeFileSync(extraTypePath, "export const badNumber: number = 'also-a-string';\n");
+    const blockedPushHook = run([prePushPath], root);
+    assert.notEqual(blockedPushHook.exitCode, 0);
+    assert.match(`${blockedPushHook.stdout}\n${blockedPushHook.stderr}`, /TS2322/);
+
+    rmSync(extraTypePath);
+    assert.equal(run([prePushPath], root).exitCode, 0);
+
+    writeFileSync(legacyPath, 'export const legacyValue = 1;\n');
+    writeFileSync(legacyTypePath, 'export const legacyCount = 1;\n');
+    assert.equal(run([preCommitPath], root).exitCode, 0);
+    assert.equal(run([prePushPath], root).exitCode, 0);
+    cliJson(['baseline', '--root', root, '--apply'], root);
+    assertCleanAudit(root);
+    assertAllSelftestsPass(root, 2);
+
+    cliJson(['upgrade', '--root', root, '--enforce', 'ts/lint,ts/typecheck', '--apply'], root);
+    assert.equal(readManifest(root).baseline, undefined);
+    assert.equal(readFileSync(preCommitPath, 'utf8').includes('harness-ratchet.mjs'), false);
+    assert.equal(readFileSync(prePushPath, 'utf8').includes('harness-ratchet.mjs'), false);
+    assertCleanAudit(root);
+
+    cliJson(['upgrade', '--root', root, '--ratchet', 'ts/lint,ts/typecheck', '--apply'], root);
+    assert.equal(readFileSync(preCommitPath, 'utf8').includes('harness-ratchet.mjs'), true);
+    assert.equal(readFileSync(prePushPath, 'utf8').includes('harness-ratchet.mjs'), true);
+    cliJson(['baseline', '--root', root, '--apply'], root);
+    assertCleanAudit(root);
+    assert.equal(run([preCommitPath], root).exitCode, 0);
+    assert.equal(run([prePushPath], root).exitCode, 0);
+  },
+);

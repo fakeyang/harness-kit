@@ -140,6 +140,14 @@ export function initializeProject(root: string, options: InitOptions = {}): Init
 
   let hooksInstalled = hasLocalHooks && existingHooksPath === '.githooks';
   const warnings: string[] = [];
+  const ratchetIds = constraints
+    .filter((constraint) => constraint.mode === 'ratchet')
+    .map((constraint) => constraint.id);
+  if (ratchetIds.length > 0) {
+    warnings.push(
+      `Selected ratchet constraints (${ratchetIds.join(', ')}). After installing dependencies run harness-kit baseline --apply to capture their initial baseline; ratchet gates fail closed until baselines exist.`,
+    );
+  }
 
   const manifest: ProjectManifest = newManifest({
     project: {

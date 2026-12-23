@@ -40,6 +40,7 @@ The core layer (`src/core/`) owns stack-agnostic domain rules and IO primitives:
 - project fact detection (`project.ts` probes the filesystem for `ProjectFacts`: stack label, package manager, existing CI/config files);
 - manifests and their versions (`manifest.ts`), constraint metadata (`types.ts`), and the shared stage-to-file mapping (`stages.ts` `stageFile`, the single definition used by both adapters and application code);
 - pure preset/selection resolution and preset-label computation (`selection.ts` `resolveSelection` and `computePreset`, shared by adapters and `validateSelection` so selection rules never drift);
+- pure ratchet helpers (`ratchet.ts`: baseline path/wrapper path constants, `ratchetWrapperCommand` and `expectedWiringText` for mode-aware stage/audit expectations, extractor command formatting, `parseViolations` fingerprint extraction, multiset `compareFingerprints`, and baseline JSON validation/serialization) — shared by the TS adapter templates, `wiring.ts`, `audit.ts`, `upgrade.ts`, and `resolve.ts` so every caller expects the exact same wrapper command string;
 - ownership (`managed`, `seeded`, `manual`), file hashes, and path containment;
 - change plans, preconditions, and preflight/apply (`change-set.ts`), backed by atomic file writes (`files.ts`) and the argument-array command runner (`commands.ts`);
 - audit findings and selftest results.
@@ -96,6 +97,8 @@ There is no rule interpreter. A constraint is a metadata record plus one of:
 - a project-owned check script;
 - a config file that changes an existing tool's behavior;
 - a pure-file template with `stages: []`, `checkCommand: []`, and `selftest: { mode: "file", files: [...] }` (file-presence/content selftest only, no hook or CI wiring).
+
+Ratchet mode (`mode: "ratchet"`) keeps `checkCommand` as the underlying tool command and renders `node scripts/harness-ratchet.mjs ...` (generated from template `ts/ratchet-wrapper`) into stage files and `audit` expectations. The wrapper runs the underlying command with non-interactive output flags and compares violation fingerprint multisets against `.harness/ratchet-baseline.json` (whose SHA-256 is recorded in `manifest.baseline.sha256`); it fails closed on new violations, missing/unrecorded baselines, signal-terminated or crashing tools (`exitCode === null`, non-zero exit with zero findings, or global `tsc` `error TS...` lines), and its `parseViolations` twin in `src/core/ratchet.ts` shares identical extraction/hashing logic. Baseline capture and shrink-only updates are an application use case in `src/app/baseline.ts` (`planBaseline`/`applyBaseline`) that runs tools via `runCommand` and applies writes through `applyChangeSet` (`command: 'baseline'`), never by writing files directly. Recorded baselines are never re-captured (missing/invalid/modified baselines must be restored from version control), and leaving ratchet entirely removes `manifest.baseline` from the manifest.
 
 For example, "no empty catch" is metadata plus a TypeScript-compiler-API script plus fixture files. "Type checking" is metadata plus a command that invokes `tsc --noEmit`. The metadata exists so the tool can audit wiring, self-tests, ownership, and retirement; it does not execute arbitrary rule logic.
 
