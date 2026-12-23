@@ -1,14 +1,21 @@
 import { auditProject } from './audit.ts';
-import type { AuditReport } from '../core/types.ts';
+import type { AuditReport, ManifestConstraint } from '../core/types.ts';
 import { applyChangeSet, type ApplyResult } from '../core/change-set.ts';
+import { commandToText } from '../core/commands.ts';
 import { HarnessError } from '../core/errors.ts';
 import { fileExists, readTextFile } from '../core/files.ts';
 import { sha256 } from '../core/hash.ts';
-import { clearPendingMergeTarget, readManifestSnapshot } from '../core/manifest.ts';
+import {
+  clearPendingMergeTarget,
+  clearPendingMode,
+  readManifestSnapshot,
+} from '../core/manifest.ts';
 import { detectProject } from '../core/project.ts';
 import { TOOL_VERSION } from '../core/types.ts';
 import type { ManifestFile, PlannedChange, ProjectManifest } from '../core/types.ts';
 import { adapterFor } from './adapters.ts';
+import { stageFile } from '../core/stages.ts';
+import { hasActiveWiring } from './wiring.ts';
 
 export interface ResolveTarget {
   path: string;
@@ -130,6 +137,49 @@ export function planResolve(root: string, options: ResolveOptions = {}): Resolve
     };
   });
 
+  const deletingSidecars = new Set(changes.map((change) => change.path));
+  const updatedConstraints: ManifestConstraint[] = manifest.constraints.map((constraint) => {
+    const pending = constraint.pendingMode;
+    if (pending === undefined) return { ...constraint };
+
+    const touchesBatch = constraint.stages.some((stage) => resolvedByPath.has(stageFile(stage)));
+    if (!touchesBatch) return { ...constraint };
+
+    if (pending === constraint.mode) return clearPendingMode(constraint);
+
+    const allWirePending = constraint.stages.every((stage) => {
+      const path = stageFile(stage);
+      return (
+        fileExists(root, path) &&
+        hasActiveWiring(
+          readTextFile(root, path),
+          commandToText(constraint.checkCommand),
+          stage,
+          pending,
+        )
+      );
+    });
+    if (allWirePending) {
+      return clearPendingMode({ ...constraint, mode: pending });
+    }
+
+    const hasRemainingSidecars = constraint.stages.some((stage) => {
+      const sidecarPath = `${stageFile(stage)}.new`;
+      return fileExists(root, sidecarPath) && !deletingSidecars.has(sidecarPath);
+    });
+    if (hasRemainingSidecars) {
+      warnings.push(
+        `${constraint.id} mode change to ${pending} is partially merged; keeping mode ${constraint.mode} and pendingMode until all of its stage files actively wire the command in ${pending} mode.`,
+      );
+      return { ...constraint };
+    }
+
+    warnings.push(
+      `${constraint.id} mode change to ${pending} was not completed because not all of its stage files actively run ${commandToText(constraint.checkCommand)} in ${pending} mode after resolving sidecars. Kept mode ${constraint.mode} and cleared pendingMode; local target content is left untouched.`,
+    );
+    return clearPendingMode(constraint);
+  });
+
   return {
     schemaVersion: 1,
     root,
@@ -139,6 +189,7 @@ export function planResolve(root: string, options: ResolveOptions = {}): Resolve
     manifest: {
       ...manifest,
       generator: { ...manifest.generator, version: TOOL_VERSION },
+      constraints: updatedConstraints,
       files: updatedFiles,
     },
     expectedManifestHash,

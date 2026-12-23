@@ -37,7 +37,8 @@ Options:
   --selftest             With upgrade/add/retire --apply, run selftests after applying
   --constraints <ids>    Constraint ids to include (plan/init/add), retire (retire), or run (selftest)
   --exclude <ids>        Comma-separated constraint ids to exclude (plan/init)
-  --report <ids>         Comma-separated selected constraint ids to run in report mode (plan/init/add)
+  --report <ids>         Run selected constraints in report mode (plan/init/add) or switch manifest constraints to report mode (upgrade)
+  --enforce <ids>        Switch manifest constraints to enforce mode (upgrade)
   --preset <name>        Preset name: minimal (plan/init; subsets default to preset "custom")
   --adopt                With init/add, keep conflicting files unchanged and track as manual
   --path <paths>         Comma-separated manifest paths to limit resolve to (resolve)

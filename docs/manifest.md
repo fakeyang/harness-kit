@@ -32,11 +32,11 @@ The target project owns `.harness/manifest.json`. It is committed with the proje
 
 ## File ownership
 
-| Value | Meaning | Upgrade behavior |
-| --- | --- | --- |
-| `managed` | Generated and intended to stay close to the template | Update only when the current hash matches the recorded hash |
-| `seeded` | Generated once as a starting point; project-owned afterwards | Notify only |
-| `manual` | Project-authored file that the tool knows about | Audit only |
+| Value     | Meaning                                                      | Upgrade behavior                                            |
+| --------- | ------------------------------------------------------------ | ----------------------------------------------------------- |
+| `managed` | Generated and intended to stay close to the template         | Update only when the current hash matches the recorded hash |
+| `seeded`  | Generated once as a starting point; project-owned afterwards | Notify only                                                 |
+| `manual`  | Project-authored file that the tool knows about              | Audit only                                                  |
 
 The stored hash is the clean baseline hash used for safe update decisions. A mismatch means the project modified the file relative to that baseline. The tool must not silently overwrite a mismatch (an unmerged `resolve` therefore keeps the previous baseline hash). `resolve` clears `pendingMergeTargetSha256` when it closes that file's sidecar, and `upgrade`/`retire` also clear stale values when rewriting or recreating a file cleanly. When a file's template or specification defines `mode` — including adopted (`--adopt`) files such as hooks — `mode` records the expected executable bits for `audit` to check; adopting a file never changes its on-disk permissions.
 
@@ -47,6 +47,7 @@ Each constraint records enough information for audit and upgrade:
 - stable `id`;
 - category and stage;
 - mode (`report`, `ratchet`, or `enforce`);
+- optional `pendingMode` (`enforce` or `report`): recorded when `upgrade --enforce` / `upgrade --report` defers a mode change behind `.new` sidecars, while `mode` stays aligned with the target files on disk. `resolve --apply` sets `mode` to `pendingMode` and clears `pendingMode` once all of the constraint's stage files actively wire `checkCommand` in `pendingMode` on disk; it clears `pendingMode` with a warning if the sidecars are resolved without reaching that state and none remain, and keeps it if sidecars for other stages of the constraint remain. Stage-file rewrites (`upgrade`, `add`, `retire`) render a constraint in `pendingMode` on each stage file whose current on-disk content already wires `checkCommand` in `pendingMode`, and in `mode` on other stage files, so partial merges are not reverted by later rewrites;
 - the check command as an argument array;
 - the selftest specification;
 - a short remediation instruction.
@@ -55,7 +56,7 @@ Commands are arrays rather than shell strings. This avoids quoting differences b
 
 ## Validation
 
-`validateManifest` enforces `schemaVersion` and validates field types plus enum values (`ownership`, `mode`, `category`, `stages`, `project.stack`, `project.packageManager`, `selftest.mode`). Constraint ids must be non-empty and unique; file paths must be unique project-relative paths without `..` segments; `checkCommand` arrays and selftest commands must be non-empty non-blank strings.
+`validateManifest` enforces `schemaVersion` and validates field types plus enum values (`ownership`, `mode`, optional `pendingMode` as `enforce`/`report`, `category`, `stages`, `project.stack`, `project.packageManager`, `selftest.mode`). Constraint ids must be non-empty and unique; file paths must be unique project-relative paths without `..` segments; `checkCommand` arrays and selftest commands must be non-empty non-blank strings.
 
 ## Template versions
 

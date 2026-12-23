@@ -14,6 +14,7 @@ import { auditProject } from '../src/app/audit.ts';
 import { applyResolve, planResolve } from '../src/app/resolve.ts';
 import { applyAdd, planAdd } from '../src/app/add.ts';
 import { applyRetire, planRetire } from '../src/app/retire.ts';
+import { applyUpgrade, planUpgrade } from '../src/app/upgrade.ts';
 import { initializeProject } from '../src/app/init.ts';
 import { sha256 } from '../src/core/hash.ts';
 import { readManifest } from '../src/core/manifest.ts';
@@ -33,7 +34,13 @@ test('add dry-runs, applies constraint subsets with report mode, and preserves e
 
   const applied = applyAdd(plan);
   assert.equal(applied.audit.summary.errors, 0, JSON.stringify(applied.audit.findings));
-  assert.equal(applied.audit.summary.warnings, 0);
+  assert.equal(applied.audit.summary.warnings, 1);
+  assert.equal(
+    applied.audit.findings.some(
+      (finding) => finding.code === 'report-mode' && finding.constraintId === 'ts/format',
+    ),
+    true,
+  );
 
   const manifest = readManifest(root);
   assert.deepEqual(
@@ -482,4 +489,132 @@ test('applyAdd honors planAdd installHooks: false without repeating it at apply 
   assert.equal(overrideResult.manifest.hooks?.installed, true);
   assert.equal(readManifest(overrideRoot).hooks?.installed, true);
   assert.equal(overridePlan.manifest.hooks?.installed, false);
+});
+
+test('add refuses stage files with unresolved .new sidecars until sidecars are resolved', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { constraints: ['ts/lint'], report: ['ts/lint'] });
+  const hookPath = join(root, '.githooks', 'pre-commit');
+  const ciPath = join(root, '.github', 'workflows', 'ci.yml');
+
+  writeFileSync(hookPath, `${readFileSync(hookPath, 'utf8')}# local edit\n`);
+  applyUpgrade(planUpgrade(root, { enforce: ['ts/lint'] }));
+  assert.equal(existsSync(`${hookPath}.new`), true);
+  assert.equal(existsSync(`${ciPath}.new`), true);
+  const pendingLint = readManifest(root).constraints[0];
+  assert.equal(pendingLint?.mode, 'report');
+  assert.equal(pendingLint?.pendingMode, 'enforce');
+
+  const ciBefore = readFileSync(ciPath, 'utf8');
+  const ciSidecarBefore = readFileSync(`${ciPath}.new`, 'utf8');
+  const manifestBefore = readFileSync(join(root, '.harness', 'manifest.json'), 'utf8');
+  assert.throws(
+    () => planAdd(root, { constraints: ['ts/coverage'], installHooks: false }),
+    (error: unknown) => hasErrorCode(error, 'add-conflict'),
+  );
+  assert.equal(readFileSync(ciPath, 'utf8'), ciBefore);
+  assert.equal(readFileSync(`${ciPath}.new`, 'utf8'), ciSidecarBefore);
+  assert.equal(readFileSync(join(root, '.harness', 'manifest.json'), 'utf8'), manifestBefore);
+
+  writeFileSync(hookPath, readFileSync(`${hookPath}.new`, 'utf8'));
+  writeFileSync(ciPath, readFileSync(`${ciPath}.new`, 'utf8'));
+  applyResolve(planResolve(root));
+  assert.equal(readManifest(root).constraints[0]?.mode, 'enforce');
+
+  const applied = applyAdd(planAdd(root, { constraints: ['ts/coverage'], installHooks: false }));
+  assert.equal(readFileSync(ciPath, 'utf8').includes('vitest run --coverage'), true);
+  assert.deepEqual(applied.audit.summary, { errors: 0, warnings: 0, info: 0 });
+});
+
+test('retire leaves targets and conflicting .new sidecars untouched until sidecars are resolved', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { constraints: ['ts/lint', 'ts/format'] });
+  const hookPath = join(root, '.githooks', 'pre-commit');
+  const ciPath = join(root, '.github', 'workflows', 'ci.yml');
+
+  writeFileSync(hookPath, `${readFileSync(hookPath, 'utf8')}# local edit\n`);
+  applyUpgrade(planUpgrade(root, { report: ['ts/lint'] }));
+  assert.equal(existsSync(`${hookPath}.new`), true);
+  assert.equal(existsSync(`${ciPath}.new`), true);
+
+  const beforeManifest = readManifest(root);
+  const trackedPaths = ['.githooks/pre-commit', '.github/workflows/ci.yml'];
+  const beforeEntries = beforeManifest.files.filter((file) => trackedPaths.includes(file.path));
+  const diskSnapshot = new Map(
+    trackedPaths.flatMap((path) => [
+      [path, readFileSync(join(root, path), 'utf8')],
+      [`${path}.new`, readFileSync(join(root, `${path}.new`), 'utf8')],
+    ]),
+  );
+
+  const plan = planRetire(root, { constraints: ['ts/format'] });
+  assert.equal(
+    plan.changes.some((change) => trackedPaths.includes(change.path)),
+    false,
+  );
+  for (const path of trackedPaths) {
+    const notice = plan.notices.find((item) => item.path === path && item.kind === 'merge-sidecar');
+    assert.ok(notice, `expected merge-sidecar notice for ${path}`);
+    assert.equal(notice.message.includes('Resolve the existing sidecar first'), true);
+  }
+
+  const applied = applyRetire(plan);
+  assert.equal(applied.audit.summary.errors, 0, JSON.stringify(applied.audit.findings));
+  assert.equal(
+    applied.audit.findings.some((finding) => finding.code === 'wiring-not-found'),
+    false,
+  );
+  for (const [path, content] of diskSnapshot) {
+    assert.equal(readFileSync(join(root, path), 'utf8'), content);
+  }
+  const afterManifest = readManifest(root);
+  assert.equal(
+    afterManifest.constraints.some((c) => c.id === 'ts/format'),
+    false,
+  );
+  const lintAfter = afterManifest.constraints.find((c) => c.id === 'ts/lint');
+  assert.equal(lintAfter?.mode, 'enforce');
+  assert.equal(lintAfter?.pendingMode, 'report');
+  for (const beforeEntry of beforeEntries) {
+    const afterEntry = afterManifest.files.find((file) => file.path === beforeEntry.path);
+    assert.equal(afterEntry?.sha256, beforeEntry.sha256);
+    assert.equal(afterEntry?.pendingMergeTargetSha256, beforeEntry.pendingMergeTargetSha256);
+  }
+
+  writeFileSync(hookPath, readFileSync(`${hookPath}.new`, 'utf8'));
+  writeFileSync(ciPath, readFileSync(`${ciPath}.new`, 'utf8'));
+  applyResolve(planResolve(root));
+  assert.equal(auditProject(root).summary.errors, 0);
+});
+
+test('retire cleanly re-rendering a pendingMode constraint stage preserves its merged pendingMode wiring', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { constraints: ['ts/typecheck', 'ts/test'] });
+  const prePushPath = join(root, '.githooks', 'pre-push');
+  const ciPath = join(root, '.github', 'workflows', 'ci.yml');
+
+  writeFileSync(ciPath, `${readFileSync(ciPath, 'utf8')}# local ci note\n`);
+  applyUpgrade(planUpgrade(root, { report: ['ts/typecheck'] }));
+  writeFileSync(prePushPath, readFileSync(`${prePushPath}.new`, 'utf8'));
+  applyResolve(planResolve(root, { paths: ['.githooks/pre-push'] }));
+  assert.equal(existsSync(`${prePushPath}.new`), false);
+  assert.equal(existsSync(`${ciPath}.new`), true);
+  assert.equal(
+    readManifest(root).files.find((file) => file.path === '.githooks/pre-push')?.sha256,
+    sha256(readFileSync(prePushPath, 'utf8')),
+  );
+
+  const applied = applyRetire(planRetire(root, { constraints: ['ts/test'] }));
+  assert.equal(applied.audit.summary.errors > 0, true);
+  const prePushContent = readFileSync(prePushPath, 'utf8');
+  assert.equal(prePushContent.includes('tsc --noEmit || true'), true);
+  assert.equal(prePushContent.includes('vitest run'), false);
+
+  writeFileSync(ciPath, readFileSync(`${ciPath}.new`, 'utf8'));
+  applyResolve(planResolve(root));
+  const typecheck = readManifest(root).constraints.find((c) => c.id === 'ts/typecheck');
+  assert.equal(typecheck?.mode, 'report');
+  assert.equal(typecheck?.pendingMode, undefined);
+  const audit = auditProject(root);
+  assert.equal(audit.summary.errors, 0, JSON.stringify(audit.findings));
 });

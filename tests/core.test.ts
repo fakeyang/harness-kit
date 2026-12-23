@@ -285,6 +285,18 @@ test('validateManifest rejects invalid enums, duplicates, and escaping paths', (
     validPendingMerge.files[0]?.pendingMergeTargetSha256,
   );
 
+  const invalidPendingMode = structuredClone(base) as unknown as Record<string, unknown>;
+  (invalidPendingMode.constraints as Array<Record<string, unknown>>)[0]!.pendingMode = 'ratchet';
+  assert.throws(
+    () => validateManifest(invalidPendingMode),
+    (error: unknown) => hasErrorCode(error, 'manifest-invalid'),
+  );
+
+  const validPendingMode = structuredClone(base);
+  validPendingMode.constraints[0]!.pendingMode = 'enforce';
+  const roundTrippedMode = validateManifest(JSON.parse(JSON.stringify(validPendingMode)));
+  assert.equal(roundTrippedMode.constraints[0]?.pendingMode, 'enforce');
+
   assert.throws(
     () => stageFile('bogus' as ConstraintStage),
     (error: unknown) => hasErrorCode(error, 'stage-invalid'),

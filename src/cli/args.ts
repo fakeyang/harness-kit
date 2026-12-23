@@ -10,6 +10,7 @@ export interface CliOptions {
   constraints: string[];
   exclude: string[];
   report: string[];
+  enforce: string[];
   preset: string | undefined;
   adopt: boolean;
   paths: string[];
@@ -34,6 +35,7 @@ const LIST_FLAG_FIELDS = {
   '--constraints': 'constraints',
   '--exclude': 'exclude',
   '--report': 'report',
+  '--enforce': 'enforce',
   '--path': 'paths',
 } as const;
 
@@ -67,6 +69,7 @@ export function parseArgs(argv: string[]): CliOptions {
     constraints: [],
     exclude: [],
     report: [],
+    enforce: [],
     preset: undefined,
     adopt: false,
     paths: [],
@@ -182,7 +185,16 @@ export function parseArgs(argv: string[]): CliOptions {
     ]);
     checkAllowed(options.exclude.length > 0, '--exclude', ['plan', 'init']);
     checkAllowed(options.preset !== undefined, '--preset', ['plan', 'init']);
-    checkAllowed(options.report.length > 0, '--report', ['plan', 'init', 'add']);
+    checkAllowed(options.report.length > 0, '--report', ['plan', 'init', 'add', 'upgrade']);
+    checkAllowed(options.enforce.length > 0, '--enforce', ['upgrade']);
+    if (
+      options.enforce.some((id) => options.report.includes(id)) &&
+      options.command === 'upgrade'
+    ) {
+      options.errors.push(
+        '--enforce and --report must not specify the same constraint id in one upgrade.',
+      );
+    }
     checkAllowed(options.adopt, '--adopt', ['init', 'add']);
     checkAllowed(!options.installHooks, '--no-hooks', ['init', 'add']);
     checkAllowed(options.paths.length > 0, '--path', ['resolve']);

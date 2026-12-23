@@ -44,10 +44,12 @@ npx skills add fakeyang/harness-kit --list   # 安装前先预览可发现的技
 两种插件清单都指向同一份 `./skills/` 目录，不会重复维护技能内容：
 
 - **Kimi Code**（通过 `kimi.plugin.json` 安装，用户级生效）：在 Kimi Code 里执行后重载：
+
   ```text
   /plugins install https://github.com/fakeyang/harness-kit
   /reload
   ```
+
   可手动用 `/skill:harness-kit:harness-kit` 调用，或让模型根据 `description` 自动触发。
 
 - **Claude Code**（`.claude-plugin/plugin.json` 与 `.claude-plugin/marketplace.json`）：在 shell 中执行（或在 Claude Code 会话内使用对应的 `/plugin marketplace add` 和 `/plugin install` 命令）：
@@ -92,9 +94,9 @@ pnpm run harness -- upgrade --root fixtures/ts-minimal
 
 在目标项目上按需定制约束：
 
-- `plan` / `init` 支持 `--constraints ts/lint,ts/typecheck`、`--exclude ts/coverage` 和 `--report ts/lint`（`report` 模式在 hook 中以 `|| true`、在 CI 中以 `continue-on-error: true` 非阻断运行）。显式选择子集时 `preset` 记为 `custom`。
+- `plan` / `init` 支持 `--constraints ts/lint,ts/typecheck`、`--exclude ts/coverage` 和 `--report ts/lint`（`report` 模式在 hook 中以 `|| true`、在 CI 中以 `continue-on-error: true` 非阻断运行）。显式选择子集或 `--report` 时 `preset` 记为 `custom`；`audit` 会对仍为 `report` 的约束给出 `report-mode` 警告提醒收紧，可用 `upgrade --enforce ts/lint --apply` 转为阻断模式（或 `upgrade --report` 切回非阻断）。本地改过的 stage 文件会生成 `.new` sidecar，合并后通过 `resolve --apply` 完成切换。
 - 已存在同名冲突文件时，`init --adopt` 保持原文件内容不变、以 `manual` 所有权记录到 manifest，并由 `audit` 检查命令接线（同时按模板 `mode` 检查 hook 可执行位，不修改原文件权限）。对已初始化项目运行 `plan` 会按 manifest 显示已跟踪文件，而不是误报冲突。
-- `add --constraints a,b`（可选 `--report` / `--adopt` / `--no-hooks`）为已初始化项目补装约束；`retire --constraints a,b` 退役约束。两者默认 dry-run，`--apply` 才写入（可加 `--selftest`）。`add` 会重渲染 hook/CI 并给出 `missingPackages` 与 `installCommand`；本地改过、归属为 `manual` 或磁盘缺失的非 `managed` stage 文件会在预检时报 `add-conflict`；已有非 `.githooks` 的 `core.hooksPath` 时未传 `--no-hooks` 会报 `hooks-conflict`，传了 `--no-hooks` 则绝不修改 `core.hooksPath`。`retire` 只删除退役约束独占且未改过的 `managed` 文件，共享文件、`seeded` 和本地改过的文件保留在磁盘并报告，`removedPackages` 仅供参考不会自动卸载依赖。
+- `add --constraints a,b`（可选 `--report` / `--adopt` / `--no-hooks`）为已初始化项目补装约束；`retire --constraints a,b` 退役约束。两者默认 dry-run，`--apply` 才写入（可加 `--selftest`）。`add` 会重渲染 hook/CI 并给出 `missingPackages` 与 `installCommand`；本地改过、归属为 `manual`、磁盘缺失的非 `managed` stage 文件，或待重写 stage 文件旁仍有未解决的 `.new` sidecar，都会在预检时报 `add-conflict`（需先合并 sidecar 并运行 `resolve --apply`）；已有非 `.githooks` 的 `core.hooksPath` 时未传 `--no-hooks` 会报 `hooks-conflict`，传了 `--no-hooks` 则绝不修改 `core.hooksPath`。`retire` 只删除退役约束独占且未改过的 `managed` 文件，共享文件、`seeded` 和本地改过的文件保留在磁盘并报告，`removedPackages` 仅供参考不会自动卸载依赖。
 - npm 项目的命令统一走 `npx --no-install`，缺包时直接失败而不会联网拉包执行；生成的 pnpm CI 会把 `pnpm/action-setup` 版本固定为 `package.json` 的 `packageManager` 版本（缺省回退 `10`）。
 - `upgrade` 会在 `notices` 中报告缺失文件和 `seeded`/`manual` 模板更新提示，绝不静默覆盖本地改过的 `managed` 文件；若 hook/CI 本地有改动只能生成 `.new` sidecar，相关命令更新会延迟写入 manifest。合并完 sidecar 后，先 dry-run 查看 `resolve`，再用 `resolve --apply` 写回哈希并清理 sidecar（`upgrade/add/retire --apply` 都可加 `--selftest` 自动跑自测，`selftest --constraints a,b` 可只跑指定约束的自测）。若对未合并目标执行 `resolve`，只删 sidecar 并给出 warning，保留原基线哈希和旧 `templateVersion`，后续 `upgrade` 仍会走 `merge` 保护本地改动。
 

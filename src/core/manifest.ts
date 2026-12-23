@@ -116,6 +116,17 @@ function validateConstraint(value: unknown): ManifestConstraint {
     );
   }
 
+  if (
+    value.pendingMode !== undefined &&
+    value.pendingMode !== 'enforce' &&
+    value.pendingMode !== 'report'
+  ) {
+    throw new HarnessError(
+      'manifest-invalid',
+      'Constraint pendingMode must be "enforce" or "report" when present.',
+    );
+  }
+
   return {
     id: value.id,
     title: value.title,
@@ -125,6 +136,9 @@ function validateConstraint(value: unknown): ManifestConstraint {
     checkCommand: value.checkCommand,
     remediation: value.remediation,
     selftest: validateSelftest(value.selftest),
+    ...(value.pendingMode === 'enforce' || value.pendingMode === 'report'
+      ? { pendingMode: value.pendingMode }
+      : {}),
   };
 }
 
@@ -172,6 +186,13 @@ export function clearPendingMergeTarget(file: ManifestFile): ManifestFile {
   if (file.pendingMergeTargetSha256 === undefined) return { ...file };
   const next = { ...file };
   delete next.pendingMergeTargetSha256;
+  return next;
+}
+
+export function clearPendingMode(constraint: ManifestConstraint): ManifestConstraint {
+  if (constraint.pendingMode === undefined) return { ...constraint };
+  const next = { ...constraint };
+  delete next.pendingMode;
   return next;
 }
 

@@ -5,6 +5,7 @@ import { auditProject } from '../src/app/audit.ts';
 import { applyResolve, planResolve } from '../src/app/resolve.ts';
 import { initializeProject } from '../src/app/init.ts';
 import { applyUpgrade, planUpgrade } from '../src/app/upgrade.ts';
+import { applyAdd, planAdd } from '../src/app/add.ts';
 import { sha256 } from '../src/core/hash.ts';
 import { readManifest } from '../src/core/manifest.ts';
 import { typescriptAdapter } from '../src/adapters/typescript/adapter.ts';
@@ -527,4 +528,294 @@ test('resolve treats a revert to baseline content as unmerged and allows a clean
     typescriptAdapter.template('ts/prettier-ignore')?.version,
   );
   assert.equal(auditProject(root).summary.warnings, 0);
+});
+
+test('upgrade switches report constraints to enforce and back on clean stage files', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { report: ['ts/lint'] });
+  assert.equal(readManifest(root).preset, 'custom');
+
+  const initialAudit = auditProject(root);
+  assert.equal(initialAudit.summary.errors, 0);
+  assert.deepEqual(
+    initialAudit.findings.filter((f) => f.code === 'report-mode').map((f) => f.constraintId),
+    ['ts/lint'],
+  );
+
+  const plan = planUpgrade(root, { enforce: ['ts/lint'] });
+  assert.equal(
+    plan.changes.some((change) => change.path === '.githooks/pre-commit'),
+    true,
+  );
+  assert.equal(
+    plan.changes.some((change) => change.path === '.github/workflows/ci.yml'),
+    true,
+  );
+  assert.equal(
+    plan.changes.some((change) => change.path === '.githooks/pre-push'),
+    false,
+  );
+  assert.equal(readManifest(root).constraints.find((c) => c.id === 'ts/lint')?.mode, 'report');
+
+  applyUpgrade(plan);
+  assert.equal(readManifest(root).constraints.find((c) => c.id === 'ts/lint')?.mode, 'enforce');
+  assert.equal(readManifest(root).preset, 'minimal');
+  assert.equal(
+    readFileSync(join(root, '.githooks/pre-commit'), 'utf8').includes('pnpm exec oxlint . || true'),
+    false,
+  );
+  assert.equal(
+    readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8').includes(
+      'continue-on-error: true',
+    ),
+    false,
+  );
+  assert.deepEqual(auditProject(root).summary, { errors: 0, warnings: 0, info: 0 });
+
+  applyUpgrade(planUpgrade(root, { report: ['ts/lint'] }));
+  assert.equal(readManifest(root).constraints.find((c) => c.id === 'ts/lint')?.mode, 'report');
+  assert.equal(readManifest(root).preset, 'custom');
+  assert.equal(
+    readFileSync(join(root, '.githooks/pre-commit'), 'utf8').includes('pnpm exec oxlint . || true'),
+    true,
+  );
+  assert.equal(
+    auditProject(root).findings.some(
+      (f) => f.code === 'report-mode' && f.constraintId === 'ts/lint',
+    ),
+    true,
+  );
+});
+
+test('upgrade mode changes validate inputs and defer on manual or missing stage files', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { constraints: ['ts/lint', 'ts/typecheck'], report: ['ts/lint'] });
+
+  assert.throws(
+    () => planUpgrade(root, { enforce: ['ts/lint'], report: ['ts/lint'] }),
+    (error: unknown) => hasErrorCode(error, 'invalid-mode-constraint'),
+  );
+  assert.throws(
+    () => planUpgrade(root, { enforce: ['ts/test'] }),
+    (error: unknown) => hasErrorCode(error, 'constraint-not-selected'),
+  );
+
+  const manifest = readManifest(root);
+  const hookEntry = manifest.files.find((file) => file.path === '.githooks/pre-commit');
+  assert.ok(hookEntry);
+  hookEntry.ownership = 'manual';
+  writeFileSync(join(root, '.harness', 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
+  const deferred = planUpgrade(root, { enforce: ['ts/lint'] });
+  assert.equal(
+    deferred.notices.some((notice) => notice.kind === 'mode-change-deferred'),
+    true,
+  );
+  assert.equal(
+    deferred.changes.some((change) => change.path === '.github/workflows/ci.yml'),
+    false,
+  );
+  applyUpgrade(deferred);
+  assert.equal(readManifest(root).constraints.find((c) => c.id === 'ts/lint')?.mode, 'report');
+  assert.equal(auditProject(root).summary.errors, 0);
+
+  const cleanRoot = makeTypeScriptProject(t);
+  initializeProject(cleanRoot, { constraints: ['ts/lint'], report: ['ts/lint'] });
+  unlinkSync(join(cleanRoot, '.github', 'workflows', 'ci.yml'));
+  const missingPlan = planUpgrade(cleanRoot, { enforce: ['ts/lint'] });
+  assert.equal(
+    missingPlan.notices.some((n) => n.kind === 'mode-change-deferred'),
+    true,
+  );
+  applyUpgrade(missingPlan);
+  assert.equal(readManifest(cleanRoot).constraints[0]?.mode, 'report');
+});
+
+test('upgrade mode sidecars promote through resolve only after content merge', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { constraints: ['ts/lint'], report: ['ts/lint'] });
+  const hookPath = join(root, '.githooks', 'pre-commit');
+  const ciPath = join(root, '.github', 'workflows', 'ci.yml');
+  const localHook = `${readFileSync(hookPath, 'utf8')}# owner local hook note\n`;
+  writeFileSync(hookPath, localHook);
+
+  applyUpgrade(planUpgrade(root, { enforce: ['ts/lint'] }));
+  assert.equal(existsSync(`${hookPath}.new`), true);
+  assert.equal(existsSync(`${ciPath}.new`), true);
+  assert.equal(readFileSync(hookPath, 'utf8'), localHook);
+  assert.equal(
+    readFileSync(`${hookPath}.new`, 'utf8').includes('pnpm exec oxlint . || true'),
+    false,
+  );
+  assert.equal(readFileSync(`${ciPath}.new`, 'utf8').includes('continue-on-error: true'), false);
+
+  const pendingManifest = readManifest(root).constraints[0];
+  assert.equal(pendingManifest?.mode, 'report');
+  assert.equal(pendingManifest?.pendingMode, 'enforce');
+  assert.equal(auditProject(root).summary.errors, 0);
+
+  // Unmerged resolve drops sidecars and keeps old mode without wiring errors.
+  applyResolve(planResolve(root));
+  assert.equal(existsSync(`${hookPath}.new`), false);
+  assert.equal(existsSync(`${ciPath}.new`), false);
+  const afterUnmerged = readManifest(root).constraints[0];
+  assert.equal(afterUnmerged?.mode, 'report');
+  assert.equal(afterUnmerged?.pendingMode, undefined);
+  assert.equal(readFileSync(hookPath, 'utf8'), localHook);
+  assert.equal(auditProject(root).summary.errors, 0);
+
+  // Retry with sidecars and merge both stage files, then resolve promotes mode.
+  writeFileSync(hookPath, `${readFileSync(hookPath, 'utf8')}# another local edit\n`);
+  applyUpgrade(planUpgrade(root, { enforce: ['ts/lint'] }));
+  writeFileSync(hookPath, readFileSync(`${hookPath}.new`, 'utf8'));
+  writeFileSync(ciPath, readFileSync(`${ciPath}.new`, 'utf8'));
+  const applied = applyResolve(planResolve(root));
+  assert.equal(applied.audit.summary.errors, 0);
+  assert.equal(applied.audit.summary.warnings, 0);
+  const afterMerged = readManifest(root).constraints[0];
+  assert.equal(afterMerged?.mode, 'enforce');
+  assert.equal(afterMerged?.pendingMode, undefined);
+});
+
+test('partial cross-stage sidecar resolution defers promotion until all stages wire new mode', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { constraints: ['ts/lint'], report: ['ts/lint'] });
+  const hookPath = join(root, '.githooks', 'pre-commit');
+  const ciPath = join(root, '.github', 'workflows', 'ci.yml');
+  writeFileSync(hookPath, `${readFileSync(hookPath, 'utf8')}# local\n`);
+
+  applyUpgrade(planUpgrade(root, { enforce: ['ts/lint'] }));
+  writeFileSync(hookPath, readFileSync(`${hookPath}.new`, 'utf8'));
+  applyResolve(planResolve(root, { paths: ['.githooks/pre-commit'] }));
+
+  const mid = readManifest(root).constraints[0];
+  assert.equal(mid?.mode, 'report');
+  assert.equal(mid?.pendingMode, 'enforce');
+  assert.equal(existsSync(`${ciPath}.new`), true);
+
+  writeFileSync(ciPath, readFileSync(`${ciPath}.new`, 'utf8'));
+  applyResolve(planResolve(root));
+  const done = readManifest(root).constraints[0];
+  assert.equal(done?.mode, 'enforce');
+  assert.equal(done?.pendingMode, undefined);
+  assert.deepEqual(auditProject(root).summary, { errors: 0, warnings: 0, info: 0 });
+});
+
+test('later mode switch does not revert partially merged pendingMode stage wiring', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { constraints: ['ts/typecheck', 'ts/test'] });
+  const prePushPath = join(root, '.githooks', 'pre-push');
+  const ciPath = join(root, '.github', 'workflows', 'ci.yml');
+
+  writeFileSync(prePushPath, `${readFileSync(prePushPath, 'utf8')}# local edit\n`);
+  applyUpgrade(planUpgrade(root, { report: ['ts/typecheck'] }));
+  assert.equal(existsSync(`${prePushPath}.new`), true);
+  assert.equal(existsSync(`${ciPath}.new`), true);
+  assert.equal(
+    readManifest(root).constraints.find((c) => c.id === 'ts/typecheck')?.mode,
+    'enforce',
+  );
+  assert.equal(
+    readManifest(root).constraints.find((c) => c.id === 'ts/typecheck')?.pendingMode,
+    'report',
+  );
+
+  writeFileSync(prePushPath, `${readFileSync(`${prePushPath}.new`, 'utf8')}# local edit\n`);
+  applyResolve(planResolve(root, { paths: ['.githooks/pre-push'] }));
+  assert.equal(existsSync(`${prePushPath}.new`), false);
+  assert.equal(existsSync(`${ciPath}.new`), true);
+  assert.equal(readFileSync(prePushPath, 'utf8').includes('tsc --noEmit || true'), true);
+
+  applyUpgrade(planUpgrade(root, { report: ['ts/test'] }));
+  const prePushAfterSwitch = readFileSync(prePushPath, 'utf8');
+  assert.equal(prePushAfterSwitch.includes('tsc --noEmit || true'), true);
+  assert.equal(prePushAfterSwitch.includes('vitest run || true'), true);
+  assert.equal(readManifest(root).constraints.find((c) => c.id === 'ts/test')?.mode, 'report');
+  assert.equal(
+    readManifest(root).constraints.find((c) => c.id === 'ts/typecheck')?.pendingMode,
+    'report',
+  );
+
+  writeFileSync(ciPath, readFileSync(`${ciPath}.new`, 'utf8'));
+  applyResolve(planResolve(root));
+  const afterResolve = readManifest(root);
+  const typecheck = afterResolve.constraints.find((c) => c.id === 'ts/typecheck');
+  const testConstraint = afterResolve.constraints.find((c) => c.id === 'ts/test');
+  assert.equal(typecheck?.mode, 'report');
+  assert.equal(typecheck?.pendingMode, undefined);
+  assert.equal(testConstraint?.mode, 'report');
+  assert.equal(testConstraint?.pendingMode, undefined);
+  assert.equal(readFileSync(prePushPath, 'utf8').includes('tsc --noEmit || true'), true);
+  const auditAfterResolve = auditProject(root);
+  assert.equal(auditAfterResolve.summary.errors, 0, JSON.stringify(auditAfterResolve.findings));
+  assert.equal(
+    auditAfterResolve.findings.every((finding) => finding.code === 'report-mode'),
+    true,
+    JSON.stringify(auditAfterResolve.findings),
+  );
+
+  applyUpgrade(planUpgrade(root, { enforce: ['ts/typecheck', 'ts/test'] }));
+  assert.deepEqual(auditProject(root).summary, { errors: 0, warnings: 0, info: 0 });
+});
+
+test('mode sidecar rendering preserves pre-existing pendingMode wiring of non-requesting constraints', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { constraints: ['ts/typecheck', 'ts/test'] });
+  const prePushPath = join(root, '.githooks', 'pre-push');
+  const ciPath = join(root, '.github', 'workflows', 'ci.yml');
+
+  writeFileSync(prePushPath, `${readFileSync(prePushPath, 'utf8')}# local\n`);
+  applyUpgrade(planUpgrade(root, { report: ['ts/typecheck'] }));
+  writeFileSync(prePushPath, readFileSync(`${prePushPath}.new`, 'utf8'));
+  applyResolve(planResolve(root, { paths: ['.githooks/pre-push'] }));
+  assert.equal(existsSync(`${ciPath}.new`), true);
+
+  writeFileSync(prePushPath, `${readFileSync(prePushPath, 'utf8')}# another local edit\n`);
+  applyUpgrade(planUpgrade(root, { report: ['ts/test'] }));
+  assert.equal(existsSync(`${prePushPath}.new`), true);
+  const sidecar = readFileSync(`${prePushPath}.new`, 'utf8');
+  assert.equal(sidecar.includes('tsc --noEmit || true'), true);
+  assert.equal(sidecar.includes('vitest run || true'), true);
+
+  writeFileSync(prePushPath, sidecar);
+  writeFileSync(ciPath, readFileSync(`${ciPath}.new`, 'utf8'));
+  applyResolve(planResolve(root));
+  assert.deepEqual(
+    readManifest(root).constraints.map((c) => `${c.id}:${c.mode}:${String(c.pendingMode)}`),
+    ['ts/typecheck:report:undefined', 'ts/test:report:undefined'],
+  );
+  const audit = auditProject(root);
+  assert.equal(audit.summary.errors, 0, JSON.stringify(audit.findings));
+});
+
+test('add preserves pendingMode wiring on an already-merged stage file with no sidecar of its own', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { constraints: ['ts/typecheck'] });
+  const prePushPath = join(root, '.githooks', 'pre-push');
+  const ciPath = join(root, '.github', 'workflows', 'ci.yml');
+
+  writeFileSync(prePushPath, `${readFileSync(prePushPath, 'utf8')}# local\n`);
+  applyUpgrade(planUpgrade(root, { report: ['ts/typecheck'] }));
+  writeFileSync(prePushPath, readFileSync(`${prePushPath}.new`, 'utf8'));
+  applyResolve(planResolve(root, { paths: ['.githooks/pre-push'] }));
+  assert.equal(existsSync(`${prePushPath}.new`), false);
+  assert.equal(existsSync(`${ciPath}.new`), true);
+
+  applyAdd(planAdd(root, { constraints: ['ts/test'], installHooks: false }));
+  assert.equal(existsSync(`${prePushPath}.new`), false);
+  const prePushContent = readFileSync(prePushPath, 'utf8');
+  assert.equal(prePushContent.includes('tsc --noEmit || true'), true);
+  assert.equal(prePushContent.includes('vitest run\n'), true);
+  assert.equal(
+    readManifest(root).constraints.find((c) => c.id === 'ts/typecheck')?.pendingMode,
+    'report',
+  );
+
+  writeFileSync(ciPath, readFileSync(`${ciPath}.new`, 'utf8'));
+  applyResolve(planResolve(root));
+  const typecheck = readManifest(root).constraints.find((c) => c.id === 'ts/typecheck');
+  assert.equal(typecheck?.mode, 'report');
+  assert.equal(typecheck?.pendingMode, undefined);
+  const audit = auditProject(root);
+  assert.equal(audit.summary.errors, 0, JSON.stringify(audit.findings));
 });

@@ -1,4 +1,6 @@
-import type { ConstraintMode, ConstraintStage } from '../core/types.ts';
+import { commandToText } from '../core/commands.ts';
+import { fileExists, readTextFile } from '../core/files.ts';
+import type { ConstraintMode, ConstraintStage, ManifestConstraint } from '../core/types.ts';
 
 function withoutTrailingComment(line: string): string {
   return line.replace(/\s+#.*$/, '').trim();
@@ -89,4 +91,28 @@ export function hasActiveWiring(
   }
 
   return false;
+}
+
+export function constraintsForRenderedStageFile(
+  root: string,
+  constraints: ManifestConstraint[],
+  path: string,
+  stage: ConstraintStage,
+): ManifestConstraint[] {
+  const content = fileExists(root, path) ? readTextFile(root, path) : undefined;
+  return constraints.map((constraint) => {
+    if (
+      constraint.pendingMode !== undefined &&
+      content !== undefined &&
+      hasActiveWiring(
+        content,
+        commandToText(constraint.checkCommand),
+        stage,
+        constraint.pendingMode,
+      )
+    ) {
+      return { ...constraint, mode: constraint.pendingMode };
+    }
+    return { ...constraint };
+  });
 }
