@@ -83,14 +83,19 @@ function assertCleanAudit(root: string): void {
   assert.equal(report.summary.warnings, 0, JSON.stringify(report.findings, null, 2));
 }
 
-function assertAllSelftestsPass(root: string, expectedCount: number): void {
+function assertAllSelftestsPass(
+  root: string,
+  expectedCount: number,
+  allowedModes: readonly string[] = ['fixture'],
+): void {
   const results = cliJson<SelftestResult[]>(['selftest', '--root', root], root);
   const failed = results.filter((result) => !result.passed);
   assert.equal(results.length, expectedCount);
   assert.equal(failed.length, 0, JSON.stringify(failed, null, 2));
   assert.equal(
-    results.every((result) => result.mode === 'fixture'),
+    results.every((result) => allowedModes.includes(result.mode)),
     true,
+    `expected selftest modes in ${allowedModes.join(', ')}`,
   );
 }
 
@@ -426,11 +431,16 @@ test(
       hooks: { installed: boolean };
     }>(['init', '--root', root, '--preset', 'governance'], root);
     assert.equal(readManifest(root).preset, 'governance');
-    assert.deepEqual(init.constraints, ['repo/agents-md']);
+    assert.deepEqual(init.constraints, [
+      'repo/agents-md',
+      'repo/pr-template',
+      'repo/issue-templates',
+      'repo/dependabot',
+    ]);
     assert.equal(init.installCommand, null);
     assert.equal(init.hooks.installed, true);
 
-    assertAllSelftestsPass(root, 1);
+    assertAllSelftestsPass(root, 4, ['fixture', 'file']);
     assertCleanAudit(root);
 
     const prePushPath = join(root, '.githooks', 'pre-push');
@@ -451,13 +461,48 @@ test(
     writeFileSync(agentsPath, goodAgents);
     assert.equal(run([prePushPath], root).exitCode, 0);
 
+    const optionalAdded = cliJson<{
+      applied: { audit: AuditReport } | null;
+    }>(
+      [
+        'add',
+        '--root',
+        root,
+        '--constraints',
+        'repo/pr-ai-declaration,repo/github-agents-md',
+        '--apply',
+      ],
+      root,
+    );
+    assert.notEqual(optionalAdded.applied, null);
+    assertAllSelftestsPass(root, 6, ['fixture', 'file']);
+    assertCleanAudit(root);
+
+    const optionalRetired = cliJson<{
+      applied: { audit: AuditReport } | null;
+    }>(
+      [
+        'retire',
+        '--root',
+        root,
+        '--constraints',
+        'repo/pr-ai-declaration,repo/github-agents-md',
+        '--apply',
+      ],
+      root,
+    );
+    assert.notEqual(optionalRetired.applied, null);
+    assert.equal(existsSync(join(root, '.github/AGENTS.md')), true);
+    assert.equal(existsSync(join(root, '.github/PULL_REQUEST_TEMPLATE/ai-declaration.md')), true);
+    assert.equal(readManifest(root).preset, 'governance');
+
     const retired = cliJson<{
       applied: { audit: AuditReport } | null;
     }>(['retire', '--root', root, '--constraints', 'repo/agents-md', '--apply'], root);
     assert.equal(retired.applied !== null, true);
     assert.equal(existsSync(agentsPath), true, 'seeded AGENTS.md must be left on disk by retire');
     assert.equal(existsSync(join(root, 'scripts/check-agents-md.mjs')), false);
-    assert.equal(readManifest(root).constraints.length, 0);
+    assert.equal(readManifest(root).constraints.length, 3);
     assertCleanAudit(root);
 
     const readded = cliJson<{
@@ -466,10 +511,11 @@ test(
     }>(['add', '--root', root, '--constraints', 'repo/agents-md', '--apply'], root);
     assert.deepEqual(readded.plan.skipped, ['AGENTS.md']);
     assert.notEqual(readded.applied, null);
-    assertAllSelftestsPass(root, 1);
+    assert.equal(readManifest(root).preset, 'governance');
+    assertAllSelftestsPass(root, 4, ['fixture', 'file']);
     assertCleanAudit(root);
 
-    const prTemplatePath = '.github/pull_request_template.md';
+    const prTemplatePath = '.github/file-selftest-e2e.md';
     mkdirSync(join(root, '.github'), { recursive: true });
     writeFileSync(join(root, prTemplatePath), '## Motivation\n\n## Changes\n\n## Testing\n');
     const manifest = readManifest(root);
