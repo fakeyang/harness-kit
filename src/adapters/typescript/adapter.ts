@@ -363,7 +363,9 @@ export const typescriptAdapter: StackAdapter = {
       requiredPackages: ALL_REQUIRED_PACKAGES.filter((pkg) => neededPackages.has(pkg)),
       preset:
         selection?.preset ??
-        (selection?.constraints !== undefined || selection?.exclude !== undefined
+        (selection?.constraints !== undefined ||
+        selection?.exclude !== undefined ||
+        (selection?.report !== undefined && selection.report.length > 0)
           ? 'custom'
           : 'minimal'),
     };

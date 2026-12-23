@@ -1,11 +1,18 @@
 import { applyChangeSet, type ApplyResult } from '../core/change-set.ts';
 import { commandToText } from '../core/commands.ts';
+import { HarnessError } from '../core/errors.ts';
 import { fileExists, readTextFile } from '../core/files.ts';
 import { sha256 } from '../core/hash.ts';
-import { clearPendingMergeTarget, readManifestSnapshot } from '../core/manifest.ts';
+import {
+  clearPendingMergeTarget,
+  clearPendingMode,
+  readManifestSnapshot,
+} from '../core/manifest.ts';
 import { detectProject } from '../core/project.ts';
 import { TOOL_VERSION } from '../core/types.ts';
 import type {
+  ConstraintMode,
+  ConstraintStage,
   ManifestConstraint,
   ManifestFile,
   PlannedChange,
@@ -14,18 +21,50 @@ import type {
   UpgradePlan,
   UpgradeSuggestion,
 } from '../core/types.ts';
-import { adapterFor, manifestConstraint } from './adapters.ts';
+import { adapterFor, computePreset, manifestConstraint } from './adapters.ts';
 import { renderContext } from './packages.ts';
 import { stageFile } from '../core/stages.ts';
-import { hasActiveWiring } from './wiring.ts';
+import { constraintsForRenderedStageFile, hasActiveWiring } from './wiring.ts';
+
+function stageForPath(path: string): ConstraintStage | undefined {
+  return (['pre-commit', 'pre-push', 'ci'] as const).find((stage) => stageFile(stage) === path);
+}
 
 interface FileDisposition {
   action: 'update' | 'merge';
   currentHash: string;
 }
 
-export function planUpgrade(root: string): UpgradePlan {
+export interface UpgradeOptions {
+  report?: string[];
+  enforce?: string[];
+}
+
+export function planUpgrade(root: string, options: UpgradeOptions = {}): UpgradePlan {
   const { manifest, sha256: expectedManifestHash } = readManifestSnapshot(root);
+  const enforceIds = new Set(options.enforce ?? []);
+  const reportIds = new Set(options.report ?? []);
+  const overlap = [...enforceIds].filter((id) => reportIds.has(id));
+  if (overlap.length > 0) {
+    throw new HarnessError(
+      'invalid-mode-constraint',
+      `Constraint(s) listed in both --enforce and --report: ${overlap.join(', ')}. Choose one target mode per constraint.`,
+    );
+  }
+
+  const requestedModes = new Map<string, ConstraintMode>();
+  for (const id of enforceIds) requestedModes.set(id, 'enforce');
+  for (const id of reportIds) requestedModes.set(id, 'report');
+
+  const manifestIds = new Set(manifest.constraints.map((constraint) => constraint.id));
+  const unselectedModeIds = [...requestedModes.keys()].filter((id) => !manifestIds.has(id));
+  if (unselectedModeIds.length > 0) {
+    throw new HarnessError(
+      'constraint-not-selected',
+      `Constraint(s) not in the manifest: ${unselectedModeIds.join(', ')}. Mode changes only apply to selected constraints.`,
+    );
+  }
+
   const facts = detectProject(root);
   const packageManager = manifest.project.packageManager ?? facts.packageManager ?? 'npm';
   const adapter = adapterFor({
@@ -55,8 +94,18 @@ export function planUpgrade(root: string): UpgradePlan {
       ...manifestConstraint(current),
       mode: existing.mode,
       stages: [...existing.stages],
+      ...(existing.pendingMode === undefined ? {} : { pendingMode: existing.pendingMode }),
     };
   });
+
+  const currentHashes = new Map<string, string>();
+  const hashOnDisk = (path: string): string => {
+    const cached = currentHashes.get(path);
+    if (cached !== undefined) return cached;
+    const hash = sha256(readTextFile(root, path));
+    currentHashes.set(path, hash);
+    return hash;
+  };
 
   const dispositions = new Map<string, FileDisposition>();
 
@@ -84,21 +133,168 @@ export function planUpgrade(root: string): UpgradePlan {
       continue;
     }
 
-    const currentHash = sha256(readTextFile(root, file.path));
+    const currentHash = hashOnDisk(file.path);
     dispositions.set(file.path, {
       action: currentHash === file.sha256 ? 'update' : 'merge',
       currentHash,
     });
   }
 
-  const updatingPaths = new Set(
-    [...dispositions.entries()]
-      .filter(([, disposition]) => disposition.action === 'update')
-      .map(([path]) => path),
-  );
+  const fileByPath = new Map(manifest.files.map((file) => [file.path, file] as const));
+  const manifestModes = new Map<string, ConstraintMode>();
+  const nextPendingModes = new Map<string, ConstraintMode | undefined>();
+  for (const existing of manifest.constraints) {
+    manifestModes.set(existing.id, existing.mode);
+    nextPendingModes.set(existing.id, existing.pendingMode);
+  }
+
+  const cleanModePaths = new Set<string>();
+  const modeSidecarPaths = new Set<string>();
+  const sidecarModeConstraintIds = new Set<string>();
+
+  const canSidecarMode = (path: string): boolean => {
+    const file = fileByPath.get(path);
+    if (file === undefined || file.ownership !== 'managed' || !fileExists(root, path)) return false;
+    return adapter.template(file.templateId) !== undefined && !fileExists(root, `${path}.new`);
+  };
+
+  const canCleanModeUpdate = (path: string): boolean => {
+    const file = fileByPath.get(path);
+    return file !== undefined && canSidecarMode(path) && hashOnDisk(path) === file.sha256;
+  };
+
+  interface ModeRequest {
+    constraint: ManifestConstraint;
+    newMode: ConstraintMode;
+    stagePaths: string[];
+  }
+
+  const pendingRequests: ModeRequest[] = [];
+  for (const existing of manifest.constraints) {
+    const newMode = requestedModes.get(existing.id);
+    if (newMode === undefined) continue;
+
+    const stagePaths = [...new Set(existing.stages.map((stage) => stageFile(stage)))];
+
+    if (newMode === existing.mode) {
+      if (existing.pendingMode !== undefined) {
+        if (stagePaths.some((path) => fileExists(root, `${path}.new`))) {
+          notices.push({
+            kind: 'mode-change-deferred',
+            constraintId: existing.id,
+            message: `Constraint ${existing.id} is already ${existing.mode} in the manifest, but a mode sidecar is still pending on one of its stages. Resolve the existing sidecars before cancelling the pending mode change.`,
+          });
+        } else {
+          nextPendingModes.set(existing.id, undefined);
+        }
+      }
+      continue;
+    }
+
+    const alreadyWired = existing.stages.every((stage) => {
+      const path = stageFile(stage);
+      return (
+        fileExists(root, path) &&
+        hasActiveWiring(
+          readTextFile(root, path),
+          commandToText(existing.checkCommand),
+          stage,
+          newMode,
+        )
+      );
+    });
+    if (alreadyWired) {
+      manifestModes.set(existing.id, newMode);
+      nextPendingModes.set(existing.id, undefined);
+      continue;
+    }
+
+    pendingRequests.push({ constraint: existing, newMode, stagePaths });
+  }
+
+  const visitedRequests = new Set<number>();
+  for (let i = 0; i < pendingRequests.length; i += 1) {
+    if (visitedRequests.has(i)) continue;
+
+    const queue = [i];
+    visitedRequests.add(i);
+    const componentIds: string[] = [];
+    const compStagePathsSet = new Set<string>();
+
+    while (queue.length > 0) {
+      const current = queue.pop();
+      if (current === undefined) continue;
+      const request = pendingRequests[current];
+      if (request === undefined) continue;
+
+      componentIds.push(request.constraint.id);
+      for (const path of request.stagePaths) compStagePathsSet.add(path);
+
+      for (let j = 0; j < pendingRequests.length; j += 1) {
+        const other = pendingRequests[j];
+        if (other === undefined || visitedRequests.has(j)) continue;
+        if (other.stagePaths.some((path) => compStagePathsSet.has(path))) {
+          visitedRequests.add(j);
+          queue.push(j);
+        }
+      }
+    }
+
+    const compStagePaths = [...compStagePathsSet];
+    if (compStagePaths.every(canCleanModeUpdate)) {
+      for (const id of componentIds) {
+        const mode = requestedModes.get(id);
+        if (mode !== undefined) manifestModes.set(id, mode);
+        nextPendingModes.set(id, undefined);
+      }
+      for (const path of compStagePaths) cleanModePaths.add(path);
+      continue;
+    }
+
+    if (compStagePaths.every(canSidecarMode)) {
+      for (const id of componentIds) {
+        const existing = manifest.constraints.find((c) => c.id === id);
+        const newMode = requestedModes.get(id);
+        if (existing !== undefined) manifestModes.set(id, existing.mode);
+        if (newMode !== undefined) nextPendingModes.set(id, newMode);
+        sidecarModeConstraintIds.add(id);
+      }
+      for (const path of compStagePaths) modeSidecarPaths.add(path);
+      notices.push({
+        kind: 'mode-change-sidecar',
+        ...(componentIds.length === 1 && componentIds[0] !== undefined
+          ? { constraintId: componentIds[0] }
+          : {}),
+        message: `Mode change for ${componentIds.join(', ')} requires .new sidecars on stage file(s) ${compStagePaths.join(', ')} because at least one stage file is locally modified. Manifest modes stay unchanged until you merge the sidecars and run resolve --apply, which records each new mode once its stage files actively wire it.`,
+      });
+      continue;
+    }
+
+    const blockedPaths = compStagePaths.filter((path) => !canSidecarMode(path));
+    notices.push({
+      kind: 'mode-change-deferred',
+      ...(componentIds.length === 1 && componentIds[0] !== undefined
+        ? { constraintId: componentIds[0] }
+        : {}),
+      ...(blockedPaths[0] === undefined ? {} : { path: blockedPaths[0] }),
+      message: `Mode change for ${componentIds.join(', ')} was deferred: stage file(s) ${blockedPaths.join(', ') || '(none)'} are missing, not managed-owned, or already have an unresolved .new sidecar. Restore or resolve those files first (manual-owned files must be wired manually), then re-run upgrade.`,
+    });
+  }
+
+  const withModeState = (base: ManifestConstraint, id: string): ManifestConstraint => {
+    const cleared = clearPendingMode({ ...base, mode: manifestModes.get(id) ?? base.mode });
+    const pending = nextPendingModes.get(id);
+    return pending === undefined ? cleared : { ...cleared, pendingMode: pending };
+  };
+
+  const updatingPaths = new Set([...cleanModePaths].filter((path) => !modeSidecarPaths.has(path)));
+  for (const [path, disposition] of dispositions) {
+    if (disposition.action === 'update' && !modeSidecarPaths.has(path)) updatingPaths.add(path);
+  }
 
   const updatedConstraints: ManifestConstraint[] = manifest.constraints.map((existing, index) => {
-    const candidate = candidates[index] ?? existing;
+    const base = candidates[index] ?? existing;
+    const candidate = withModeState(base, existing.id);
     if (commandToText(existing.checkCommand) === commandToText(candidate.checkCommand)) {
       return candidate;
     }
@@ -134,69 +330,101 @@ export function planUpgrade(root: string): UpgradePlan {
 
   for (const file of manifest.files) {
     const disposition = dispositions.get(file.path);
-    if (disposition === undefined) continue;
+    const modeClean = cleanModePaths.has(file.path);
+    const modeMerge = modeSidecarPaths.has(file.path);
+    if (disposition === undefined && !modeClean && !modeMerge) continue;
     const template = adapter.template(file.templateId);
     if (template === undefined) continue;
 
-    const content = template.render(context);
-    const nextHash = sha256(content);
+    const index = updatedFiles.findIndex((candidate) => candidate.path === file.path);
+    const existing = index >= 0 ? updatedFiles[index] : undefined;
+    if (index < 0 || existing === undefined) continue;
 
-    if (disposition.action === 'update') {
-      const index = updatedFiles.findIndex((candidate) => candidate.path === file.path);
-      const existing = index >= 0 ? updatedFiles[index] : undefined;
-      if (index >= 0 && existing !== undefined) {
-        updatedFiles[index] = {
-          ...clearPendingMergeTarget(existing),
-          templateVersion: template.version,
-          sha256: nextHash,
-        };
-      }
-      if (nextHash !== disposition.currentHash) {
+    if (!modeMerge && (disposition?.action === 'update' || modeClean)) {
+      const currentHash = disposition?.currentHash ?? hashOnDisk(file.path);
+      const stage = stageForPath(file.path);
+      const content = template.render(
+        stage === undefined
+          ? context
+          : {
+              ...context,
+              constraints: constraintsForRenderedStageFile(
+                root,
+                updatedConstraints,
+                file.path,
+                stage,
+              ),
+            },
+      );
+      const nextHash = sha256(content);
+      updatedFiles[index] = {
+        ...clearPendingMergeTarget(existing),
+        templateVersion: template.version,
+        sha256: nextHash,
+      };
+      if (nextHash !== currentHash) {
+        const reason =
+          disposition?.action === 'update' && modeClean
+            ? `Update ${file.path} from template version ${file.templateVersion} to ${template.version} and apply constraint mode change(s)`
+            : modeClean
+              ? `Re-render ${file.path} for constraint mode change(s)`
+              : `Update ${file.path} from template version ${file.templateVersion} to ${template.version}`;
         changes.push({
           path: file.path,
           action: 'update',
           ownership: file.ownership,
-          expectedHash: disposition.currentHash,
+          expectedHash: currentHash,
           content,
           sha256: nextHash,
           ...(file.mode === undefined ? {} : { mode: file.mode }),
-          reason: `Update ${file.path} from template version ${file.templateVersion} to ${template.version}`,
+          reason,
         });
       }
       continue;
     }
 
-    if (nextHash === disposition.currentHash) {
-      const index = updatedFiles.findIndex((candidate) => candidate.path === file.path);
-      const existing = index >= 0 ? updatedFiles[index] : undefined;
-      if (index >= 0 && existing !== undefined) {
-        updatedFiles[index] = {
-          ...clearPendingMergeTarget(existing),
-          templateVersion: template.version,
-          sha256: nextHash,
-        };
-      }
+    const currentHash = hashOnDisk(file.path);
+    const stage = stageForPath(file.path);
+    const preservedConstraints =
+      stage === undefined
+        ? updatedConstraints
+        : constraintsForRenderedStageFile(root, updatedConstraints, file.path, stage);
+    const sidecarConstraints = preservedConstraints.map((constraint) => {
+      const pending = nextPendingModes.get(constraint.id);
+      const usesFile = constraint.stages.some((s) => stageFile(s) === file.path);
+      return pending !== undefined && sidecarModeConstraintIds.has(constraint.id) && usesFile
+        ? { ...constraint, mode: pending }
+        : constraint;
+    });
+    const content = template.render({ ...context, constraints: sidecarConstraints });
+    const nextHash = sha256(content);
+
+    if (nextHash === currentHash) {
+      updatedFiles[index] = {
+        ...clearPendingMergeTarget(existing),
+        templateVersion: template.version,
+        sha256: nextHash,
+      };
       continue;
     }
 
-    const index = updatedFiles.findIndex((candidate) => candidate.path === file.path);
-    const existing = index >= 0 ? updatedFiles[index] : undefined;
-    if (index >= 0 && existing !== undefined) {
-      updatedFiles[index] = {
-        ...existing,
-        pendingMergeTargetSha256: disposition.currentHash,
-      };
-    }
+    updatedFiles[index] = {
+      ...existing,
+      pendingMergeTargetSha256: currentHash,
+    };
 
     changes.push({
       path: file.path,
       action: 'merge',
       ownership: file.ownership,
-      expectedHash: disposition.currentHash,
+      expectedHash: currentHash,
       content,
       sha256: nextHash,
       ...(file.mode === undefined ? {} : { mode: file.mode }),
-      reason: `${file.path} was modified; review the new template before merging`,
+      reason:
+        modeMerge && disposition?.action !== 'merge'
+          ? `${file.path} was modified; merge the new constraint mode wiring before resolving`
+          : `${file.path} was modified; review the new template before merging`,
       requiresConfirmation: true,
     });
   }
@@ -211,15 +439,18 @@ export function planUpgrade(root: string): UpgradePlan {
         'This constraint is available in the current catalog but is not selected in the manifest.',
     }));
 
+  const nextPreset = computePreset(catalog.constraints, updatedConstraints);
   const updatedManifest: ProjectManifest = {
     ...manifest,
     generator: { ...manifest.generator, version: TOOL_VERSION },
+    preset: nextPreset,
     constraints: updatedConstraints,
     files: updatedFiles,
   };
   const manifestChanges =
     changes.length > 0 ||
     manifest.generator.version !== TOOL_VERSION ||
+    nextPreset !== manifest.preset ||
     JSON.stringify(updatedConstraints) !== JSON.stringify(manifest.constraints) ||
     JSON.stringify(updatedFiles) !== JSON.stringify(manifest.files);
 

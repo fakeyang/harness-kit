@@ -27,6 +27,16 @@ function packageName(spec: string): string {
 
 function checkWiring(root: string, manifest: ProjectManifest, findings: AuditFinding[]): void {
   for (const constraint of manifest.constraints) {
+    if (constraint.mode === 'report') {
+      addFinding(
+        findings,
+        'warning',
+        'report-mode',
+        `${constraint.id} is in report mode and does not block commits or CI. Switch to enforce with harness-kit upgrade --enforce ${constraint.id} (review, then --apply) when ready.`,
+        { constraintId: constraint.id },
+      );
+    }
+
     const expected = commandToText(constraint.checkCommand);
 
     for (const stage of constraint.stages) {

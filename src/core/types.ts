@@ -62,6 +62,7 @@ export interface ManifestConstraint {
   category: ConstraintCategory;
   stages: ConstraintStage[];
   mode: ConstraintMode;
+  pendingMode?: ConstraintMode;
   checkCommand: string[];
   remediation: string;
   selftest: SelftestSpec;
@@ -205,7 +206,13 @@ export interface UpgradeSuggestion {
 }
 
 export interface UpgradeNotice {
-  kind: 'missing-file' | 'notify-only' | 'constraint-update-deferred' | 'constraint-removed';
+  kind:
+    | 'missing-file'
+    | 'notify-only'
+    | 'constraint-update-deferred'
+    | 'constraint-removed'
+    | 'mode-change-deferred'
+    | 'mode-change-sidecar';
   message: string;
   path?: string;
   constraintId?: string;

@@ -23,6 +23,7 @@ import {
   renderContext,
 } from './packages.ts';
 import { validateSelection } from './plan.ts';
+import { constraintsForRenderedStageFile } from './wiring.ts';
 
 export interface AddOptions extends SelectionOptions {
   installHooks?: boolean;
@@ -144,7 +145,10 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
         continue;
       }
 
-      const content = template.render(context);
+      const content = template.render({
+        ...context,
+        constraints: constraintsForRenderedStageFile(root, combinedConstraints, file.path, stage),
+      });
       const nextHash = sha256(content);
 
       if (!fileExists(root, tracked.path)) {
@@ -180,13 +184,17 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
         continue;
       }
 
-      if (tracked.ownership !== 'managed' || currentHash !== tracked.sha256) {
+      if (
+        tracked.ownership !== 'managed' ||
+        currentHash !== tracked.sha256 ||
+        fileExists(root, `${tracked.path}.new`)
+      ) {
         const unwired = addedConstraints
           .filter((constraint) => constraint.stages.includes(stage))
           .map((constraint) => constraint.id);
         throw new HarnessError(
           'add-conflict',
-          `${tracked.path} was modified locally (or is manual-owned) and cannot be rewritten safely to wire ${unwired.join(', ')}. Merge the new command(s) manually after editing, or restore and upgrade the file first.`,
+          `${tracked.path} was modified locally, is manual-owned, or has an unresolved .new sidecar, so it cannot be rewritten safely to wire ${unwired.join(', ')}. Merge and resolve any .new sidecars (resolve --apply) first, or restore/modify the file so add can wire it safely.`,
         );
       }
 

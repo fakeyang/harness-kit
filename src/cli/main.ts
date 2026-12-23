@@ -134,7 +134,10 @@ function main(): void {
         break;
       }
       case 'upgrade': {
-        const plan = planUpgrade(options.root);
+        const plan = planUpgrade(options.root, {
+          ...(options.report.length > 0 ? { report: options.report } : {}),
+          ...(options.enforce.length > 0 ? { enforce: options.enforce } : {}),
+        });
         const applied = options.apply ? applyUpgrade(plan) : null;
         const selftests = options.selftest && applied !== null ? runSelftests(options.root) : null;
         if (options.json) {

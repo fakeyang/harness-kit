@@ -201,4 +201,57 @@ test('CLI supports add, retire, and filtered selftest flags with validation', (t
     (error: unknown) =>
       String((error as { stderr?: string }).stderr ?? '').includes('--apply is only valid with'),
   );
+
+  assert.throws(
+    () => runCli(['init', '--root', root, '--enforce', 'ts/lint']),
+    (error: unknown) =>
+      String((error as { stderr?: string }).stderr ?? '').includes(
+        '--enforce is only valid with upgrade',
+      ),
+  );
+  assert.throws(
+    () => runCli(['upgrade', '--root', root, '--enforce', 'ts/lint', '--report', 'ts/lint']),
+    (error: unknown) =>
+      String((error as { stderr?: string }).stderr ?? '').includes(
+        'must not specify the same constraint id',
+      ),
+  );
+});
+
+test('CLI upgrade switches report constraints to enforce and closes audit warnings', (t) => {
+  const cli = join(PROJECT_ROOT, 'src', 'cli', 'main.ts');
+  const root = makeTypeScriptProject(t);
+  const env = { ...process.env, NO_COLOR: '1' };
+  const runCli = (args: string[]) =>
+    execFileSync(process.execPath, [cli, ...args], {
+      encoding: 'utf8',
+      env,
+      stdio: 'pipe',
+    });
+
+  runCli([
+    'init',
+    '--root',
+    root,
+    '--constraints',
+    'ts/lint,ts/typecheck',
+    '--report',
+    'ts/lint',
+    '--no-hooks',
+  ]);
+  assert.equal(readManifest(root).preset, 'custom');
+
+  const dry = JSON.parse(runCli(['upgrade', '--root', root, '--enforce', 'ts/lint', '--json'])) as {
+    applied: unknown;
+  };
+  assert.equal(dry.applied, null);
+  assert.equal(readManifest(root).constraints.find((c) => c.id === 'ts/lint')?.mode, 'report');
+
+  runCli(['upgrade', '--root', root, '--enforce', 'ts/lint', '--apply']);
+  assert.equal(readManifest(root).constraints.find((c) => c.id === 'ts/lint')?.mode, 'enforce');
+
+  const auditOut = JSON.parse(runCli(['audit', '--root', root, '--json'])) as {
+    summary: { errors: number; warnings: number };
+  };
+  assert.deepEqual(auditOut.summary, { errors: 0, warnings: 0, info: 0 });
 });

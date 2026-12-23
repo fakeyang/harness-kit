@@ -337,3 +337,78 @@ test(
     assert.equal(filteredSelftest[0]?.passed, true);
   },
 );
+
+test(
+  'report rollout closes the loop: init --report -> non-blocking hook -> upgrade --enforce -> blocking hook',
+  { timeout: 240_000 },
+  (t) => {
+    const root = makeCleanProject(t, 'report-to-enforce', 'pnpm@12.6.0');
+    runOk(['git', 'init', '-q'], root);
+
+    runOk(
+      [
+        process.execPath,
+        CLI_PATH,
+        'init',
+        '--root',
+        root,
+        '--constraints',
+        'ts/lint',
+        '--report',
+        'ts/lint',
+        '--json',
+      ],
+      root,
+    );
+    runOk(['pnpm', 'add', '-D', 'oxlint'], root, 300_000);
+
+    const reportAudit = cliJson<AuditReport>(['audit', '--root', root], root);
+    assert.equal(reportAudit.summary.errors, 0, JSON.stringify(reportAudit.findings));
+    assert.equal(
+      reportAudit.findings.some(
+        (finding) => finding.code === 'report-mode' && finding.constraintId === 'ts/lint',
+      ),
+      true,
+    );
+
+    const hookPath = join(root, '.githooks', 'pre-commit');
+    const badFile = join(root, 'src', 'lint-error.ts');
+    writeFileSync(badFile, 'debugger;\nexport const bad = 1;\n');
+
+    const reportHook = run([hookPath], root, 120_000);
+    assert.equal(
+      reportHook.exitCode,
+      0,
+      `report-mode hook should not block:\n${reportHook.stderr}`,
+    );
+
+    const drySwitch = cliJson<{
+      plan: { changes: Array<{ path: string }> };
+      applied: null;
+    }>(['upgrade', '--root', root, '--enforce', 'ts/lint'], root);
+    assert.equal(drySwitch.applied, null);
+    assert.equal(
+      drySwitch.plan.changes.some((change) => change.path === '.githooks/pre-commit'),
+      true,
+    );
+
+    const appliedSwitch = cliJson<{
+      applied: { audit: AuditReport } | null;
+    }>(['upgrade', '--root', root, '--enforce', 'ts/lint', '--apply'], root);
+    assert.equal(appliedSwitch.applied !== null, true);
+    assert.equal(readManifest(root).constraints.find((c) => c.id === 'ts/lint')?.mode, 'enforce');
+    assertCleanAudit(root);
+
+    const enforceHook = run([hookPath], root, 120_000);
+    assert.equal(
+      enforceHook.exitCode !== 0,
+      true,
+      `enforce-mode hook should block debugger statement:\n${enforceHook.stdout}\n${enforceHook.stderr}`,
+    );
+
+    rmSync(badFile);
+    const cleanHook = run([hookPath], root, 120_000);
+    assert.equal(cleanHook.exitCode, 0, `clean hook should pass:\n${cleanHook.stdout}`);
+    assertCleanAudit(root);
+  },
+);

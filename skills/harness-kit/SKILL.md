@@ -33,7 +33,8 @@ harness-kit selftest --root <project> --json
 harness-kit selftest --root <project> --constraints ts/lint,ts/coverage --json
 harness-kit audit --root <project> --json
 harness-kit upgrade --root <project> --json
-harness-kit upgrade --root <project> --apply --json
+harness-kit upgrade --root <project> --enforce ts/lint --json
+harness-kit upgrade --root <project> --enforce ts/lint --apply --json
 harness-kit upgrade --root <project> --apply --selftest --json
 harness-kit resolve --root <project> --json
 harness-kit resolve --root <project> --apply --json
@@ -48,7 +49,7 @@ Useful flags on `plan` and `init`:
 
 On `add`: `--constraints` is required, `--report` sets `report` mode on added constraints only, and `--adopt` / `--no-hooks` work as on `init`. On `retire`: `--constraints` is required and lists constraint ids currently in the manifest. Both `add` and `retire` are dry runs without `--apply`.
 
-Useful flags on other commands: `--path` (with `resolve`, limit to specific sidecar paths), `--constraints` (with `selftest`, run only those manifest constraints), and `--selftest` (with `upgrade --apply`, `add --apply`, or `retire --apply`, run self-tests after applying).
+Useful flags on other commands: `--path` (with `resolve`, limit to specific sidecar paths), `--constraints` (with `selftest`, run only those manifest constraints), `--enforce <ids>` / `--report <ids>` (with `upgrade`, switch existing manifest constraints between `enforce` and `report`; clean stage files are rewritten, locally modified stage files get `.new` sidecars that finish via merge + `resolve --apply`, and `audit` warns `report-mode` until constraints leave `report`), and `--selftest` (with `upgrade --apply`, `add --apply`, or `retire --apply`, run self-tests after applying).
 
 ## Workflow
 
@@ -66,9 +67,9 @@ Useful flags on other commands: `--path` (with `resolve`, limit to specific side
 7. Run `selftest`. A check without a positive and a negative fixture that proves the real check fails must not be presented as verified. Report mode constraints must still pass their self-tests.
 8. Run `audit`.
 9. To extend or trim an initialized project:
-   - Add constraints: run `add --constraints ...` (dry run) and show `changes`, `adopted`, `warnings`, and `missingPackages` / `installCommand`. Get approval before `add --apply` and before running any package install command. `add` fails preflight with `add-conflict` on locally modified, `manual`, or missing non-`managed` stage files, and with `hooks-conflict` on a non-`.githooks` `core.hooksPath` unless `--no-hooks` is passed (`--no-hooks` never changes `core.hooksPath`). Resolve these conflicts or wire manually first. After installing missing packages, run `selftest` and `audit`.
+   - Add constraints: run `add --constraints ...` (dry run) and show `changes`, `adopted`, `warnings`, and `missingPackages` / `installCommand`. Get approval before `add --apply` and before running any package install command. `add` fails preflight with `add-conflict` on locally modified, `manual`, or missing non-`managed` stage files, unresolved `.new` sidecars on stage files it would rewrite, and with `hooks-conflict` on a non-`.githooks` `core.hooksPath` unless `--no-hooks` is passed (`--no-hooks` never changes `core.hooksPath`). Resolve sidecars (`resolve --apply`) and other conflicts or wire manually first. After installing missing packages, run `selftest` and `audit`.
    - Retire constraints: run `retire --constraints ...` (dry run) and show `removed`, `left` (files left on disk untracked), `notices` (including `.new` sidecars or manual unwiring), and `removedPackages` (never uninstall packages without explicit approval). After approval run `retire --apply` (optionally `--selftest`), merge any `<path>.new` sidecars, and finish merges with `resolve --apply`.
-10. For later upgrades: run `upgrade` (dry run) and show `changes`, `notices`, and `suggestions`. Get approval before `upgrade --apply`. New constraints appear as `suggestions` — apply them with `add`, not `init`. For `merge` sidecars, help the owner merge each `<path>.new` into `<path>` and only after approval run `resolve --apply` to record hashes and clean up sidecars (if an unmerged target is resolved, it removes only the sidecar and keeps the old baseline hash and `templateVersion` with a `plan.warnings` entry, so a later `upgrade` still merges rather than overwriting local edits).
+10. For later upgrades: run `upgrade` (dry run) and show `changes`, `notices`, and `suggestions`. To tighten a `report` rollout after review, propose `upgrade --enforce <ids>` (and `upgrade --report <ids>` to relax). Get approval before `upgrade --apply`. New constraints appear as `suggestions` — apply them with `add`, not `init`. For `merge` sidecars, help the owner merge each `<path>.new` into `<path>` and only after approval run `resolve --apply` to record hashes and clean up sidecars (if an unmerged target is resolved, it removes only the sidecar and keeps the old baseline hash and `templateVersion` with a `plan.warnings` entry, so a later `upgrade` still merges rather than overwriting local edits).
 
 ## Guardrails
 

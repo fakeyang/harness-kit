@@ -17,6 +17,7 @@ import { adapterFor, computePreset } from './adapters.ts';
 import { configuredHooksPath, hasLocalHookFiles } from './hooks.ts';
 import { renderContext } from './packages.ts';
 import { stageFile } from '../core/stages.ts';
+import { constraintsForRenderedStageFile } from './wiring.ts';
 
 export interface RetireOptions {
   constraints: string[];
@@ -179,7 +180,10 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
         continue;
       }
 
-      const content = template.render(context);
+      const content = template.render({
+        ...context,
+        constraints: constraintsForRenderedStageFile(root, remaining, file.path, stage),
+      });
       const nextHash = sha256(content);
 
       if (!fileExists(root, file.path)) {
@@ -221,7 +225,11 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
         continue;
       }
 
-      if (file.ownership === 'managed' && currentHash === file.sha256) {
+      if (
+        file.ownership === 'managed' &&
+        currentHash === file.sha256 &&
+        !fileExists(root, `${file.path}.new`)
+      ) {
         changes.set(file.path, {
           path: file.path,
           action: 'update',
@@ -239,16 +247,22 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
         });
       } else if (file.ownership === 'managed') {
         const existingSidecarPath = `${file.path}.new`;
-        if (
-          fileExists(root, existingSidecarPath) &&
-          sha256(readTextFile(root, existingSidecarPath)) === nextHash
-        ) {
-          nextFiles.push({ ...file, pendingMergeTargetSha256: currentHash });
-          notices.push({
-            kind: 'merge-sidecar',
-            path: file.path,
-            message: `Existing sidecar ${existingSidecarPath} already matches the proposed content without retired constraints. Merge it into ${file.path}, then run resolve --apply.`,
-          });
+        if (fileExists(root, existingSidecarPath)) {
+          if (sha256(readTextFile(root, existingSidecarPath)) === nextHash) {
+            nextFiles.push({ ...file, pendingMergeTargetSha256: currentHash });
+            notices.push({
+              kind: 'merge-sidecar',
+              path: file.path,
+              message: `Existing sidecar ${existingSidecarPath} already matches the proposed content without retired constraints. Merge it into ${file.path}, then run resolve --apply.`,
+            });
+          } else {
+            nextFiles.push({ ...file });
+            notices.push({
+              kind: 'merge-sidecar',
+              path: file.path,
+              message: `${file.path} has an unresolved sidecar ${existingSidecarPath} whose content differs from this retirement update; both target and sidecar were left untouched. Resolve the existing sidecar first (merge it and run resolve --apply, or remove it intentionally), then re-run retire.`,
+            });
+          }
           continue;
         }
         changes.set(file.path, {
