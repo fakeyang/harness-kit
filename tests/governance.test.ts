@@ -88,7 +88,11 @@ test('governance preset initializes repo/agents-md without polluting default min
     true,
   );
   assert.equal(runCommand(root, ['node', 'scripts/check-agents-md.mjs']).exitCode, 0);
-  assert.equal(readFileSync(join(root, 'AGENTS.md'), 'utf8').includes('- ``'), false);
+  const agentsText = readFileSync(join(root, 'AGENTS.md'), 'utf8');
+  assert.equal(agentsText.includes('- ``'), false);
+  assert.equal(agentsText.includes('## Review workflow\n'), true);
+  assert.equal(agentsText.includes('independent reviewer'), true);
+  assert.ok(agentsText.split('\n').length <= 150);
 
   const prettierConfig = {
     ...PRETTIER_PROJECT_OPTIONS,

@@ -474,6 +474,12 @@ ${checkLines.join('\n')}
 - Keep changes minimal, reviewable, and consistent with existing project patterns.
 - Never commit secrets or credentials; read them from environment variables.
 - Keep this file within 150 lines with non-empty Commands and Conventions sections.
+
+## Review workflow
+
+- For non-trivial code, test, or template changes, hand the finished diff to an independent reviewer that did not write it (a fresh subagent or a new session, read-only, without git commit or push access).
+- Triage findings instead of applying them blindly; send only confirmed bugs, regressions, and rule violations to a separate fixer (never edit files in the reviewer role), who adds regression tests and updates affected docs without committing or pushing.
+- Re-run the project checks above and have the reviewer re-check the fixes (at most two follow-up rounds) before reporting the change as done.
 `;
 }
 
