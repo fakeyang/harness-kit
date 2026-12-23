@@ -25,7 +25,7 @@ const TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
   },
   'repo/agents-md': {
     version: 1,
-    sha256: 'fdac64d70d2fe9bb5eedd58ca0d4afa64c3ec4f3441c0dca7609fbaab79b41d0',
+    sha256: 'f10215a4d956513770c5f8053ad91da3a9d223aa4f0084d246459cd0af97569a',
   },
   'repo/pr-template': {
     version: 1,

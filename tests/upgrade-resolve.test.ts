@@ -677,6 +677,68 @@ test('upgrade mode sidecars promote through resolve only after content merge', (
   assert.equal(afterMerged?.pendingMode, undefined);
 });
 
+test('audit during pending report mode reports file-modified and merge-pending without report-mode', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { constraints: ['ts/lint'] });
+  const hookPath = join(root, '.githooks', 'pre-commit');
+  const ciPath = join(root, '.github', 'workflows', 'ci.yml');
+  const localHook = `${readFileSync(hookPath, 'utf8')}\nexport LOCAL_FLAG=1\n`;
+  writeFileSync(hookPath, localHook);
+
+  applyUpgrade(planUpgrade(root, { report: ['ts/lint'] }));
+  const pending = readManifest(root).constraints.find((c) => c.id === 'ts/lint');
+  assert.equal(pending?.mode, 'enforce');
+  assert.equal(pending?.pendingMode, 'report');
+  assert.equal(existsSync(`${hookPath}.new`), true);
+
+  const midAudit = auditProject(root);
+  assert.equal(midAudit.summary.errors, 0);
+  assert.equal(
+    midAudit.findings.some(
+      (f) =>
+        f.code === 'file-modified' && f.path === '.githooks/pre-commit' && f.severity === 'warning',
+    ),
+    true,
+  );
+  assert.equal(
+    midAudit.findings.some(
+      (f) =>
+        f.code === 'merge-pending' && f.path === '.githooks/pre-commit' && f.severity === 'warning',
+    ),
+    true,
+  );
+  assert.equal(
+    midAudit.findings.some((f) => f.code === 'report-mode'),
+    false,
+  );
+  assert.equal(
+    midAudit.findings.some((f) => f.code === 'wiring-not-found'),
+    false,
+  );
+
+  writeFileSync(hookPath, `${readFileSync(`${hookPath}.new`, 'utf8')}\nexport LOCAL_FLAG=1\n`);
+  writeFileSync(ciPath, readFileSync(`${ciPath}.new`, 'utf8'));
+  applyResolve(planResolve(root));
+
+  const resolved = readManifest(root).constraints.find((c) => c.id === 'ts/lint');
+  assert.equal(resolved?.mode, 'report');
+  assert.equal(resolved?.pendingMode, undefined);
+  const afterAudit = auditProject(root);
+  assert.equal(afterAudit.summary.errors, 0);
+  assert.equal(
+    afterAudit.findings.some((f) => f.code === 'report-mode' && f.constraintId === 'ts/lint'),
+    true,
+  );
+  assert.equal(
+    afterAudit.findings.some((f) => f.code === 'file-modified'),
+    false,
+  );
+  assert.equal(
+    afterAudit.findings.some((f) => f.code === 'merge-pending'),
+    false,
+  );
+});
+
 test('partial cross-stage sidecar resolution defers promotion until all stages wire new mode', (t) => {
   const root = makeTypeScriptProject(t);
   initializeProject(root, { constraints: ['ts/lint'], report: ['ts/lint'] });
