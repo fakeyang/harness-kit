@@ -412,3 +412,61 @@ test(
     assertCleanAudit(root);
   },
 );
+
+test(
+  'governance preset: init --preset governance -> selftest -> hook blocks bad AGENTS.md -> retire/add',
+  { timeout: 180_000 },
+  (t) => {
+    const root = makeCleanProject(t, 'governance', 'pnpm@12.6.0');
+    runOk(['git', 'init', '-q'], root);
+
+    const init = cliJson<{
+      constraints: string[];
+      installCommand: string | null;
+      hooks: { installed: boolean };
+    }>(['init', '--root', root, '--preset', 'governance'], root);
+    assert.equal(readManifest(root).preset, 'governance');
+    assert.deepEqual(init.constraints, ['repo/agents-md']);
+    assert.equal(init.installCommand, null);
+    assert.equal(init.hooks.installed, true);
+
+    assertAllSelftestsPass(root, 1);
+    assertCleanAudit(root);
+
+    const prePushPath = join(root, '.githooks', 'pre-push');
+    const agentsPath = join(root, 'AGENTS.md');
+    const goodAgents = readFileSync(agentsPath, 'utf8');
+    assert.equal(run([prePushPath], root).exitCode, 0);
+
+    writeFileSync(agentsPath, '# Broken\n\n## Commands\n\n- run checks\n');
+    const failingHook = run([prePushPath], root);
+    assert.notEqual(failingHook.exitCode, 0, 'pre-push must block AGENTS.md missing Conventions');
+    assert.equal(
+      `${failingHook.stdout}\n${failingHook.stderr}`.includes(
+        'missing required section: ## Conventions',
+      ),
+      true,
+      `unexpected hook output:\n${failingHook.stdout}\n${failingHook.stderr}`,
+    );
+    writeFileSync(agentsPath, goodAgents);
+    assert.equal(run([prePushPath], root).exitCode, 0);
+
+    const retired = cliJson<{
+      applied: { audit: AuditReport } | null;
+    }>(['retire', '--root', root, '--constraints', 'repo/agents-md', '--apply'], root);
+    assert.equal(retired.applied !== null, true);
+    assert.equal(existsSync(agentsPath), true, 'seeded AGENTS.md must be left on disk by retire');
+    assert.equal(existsSync(join(root, 'scripts/check-agents-md.mjs')), false);
+    assert.equal(readManifest(root).constraints.length, 0);
+    assertCleanAudit(root);
+
+    const readded = cliJson<{
+      plan: { skipped: string[] };
+      applied: { audit: AuditReport } | null;
+    }>(['add', '--root', root, '--constraints', 'repo/agents-md', '--apply'], root);
+    assert.deepEqual(readded.plan.skipped, ['AGENTS.md']);
+    assert.notEqual(readded.applied, null);
+    assertAllSelftestsPass(root, 1);
+    assertCleanAudit(root);
+  },
+);

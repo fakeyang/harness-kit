@@ -42,7 +42,8 @@ harness-kit resolve --root <project> --apply --json
 
 Useful flags on `plan` and `init`:
 
-- `--constraints ts/lint,ts/typecheck`: select a subset of constraint ids (`ts/lint`, `ts/format`, `ts/typecheck`, `ts/test`, `ts/coverage`, `ts/no-empty-catch`).
+- `--preset minimal` (default: six `ts/*` constraints) or `--preset governance` (currently `repo/agents-md`); do not combine `--preset` with `--constraints`/`--exclude` (`preset-selection-conflict`).
+- `--constraints ts/lint,ts/typecheck`: select a subset of constraint ids (`ts/lint`, `ts/format`, `ts/typecheck`, `ts/test`, `ts/coverage`, `ts/no-empty-catch`, `repo/agents-md`). `repo/agents-md` has zero extra packages and checks that `AGENTS.md` (skipped as `seeded` if already present) has non-empty `## Commands` and `## Conventions` sections and <=150 lines on `pre-push`/`ci`.
 - `--exclude ts/coverage`: exclude specific constraint ids from the selection.
 - `--report ts/lint`: run specific selected constraints in `report` mode (non-blocking: `|| true` in hooks, `continue-on-error: true` in CI). Default is `enforce`.
 - `--adopt` (on `init` and `add`): keep conflicting existing files unchanged and record them as `manual` ownership (recording the template's expected `mode` so `audit` flags non-executable adopted hooks without chmodding them).

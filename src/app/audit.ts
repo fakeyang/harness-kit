@@ -212,12 +212,15 @@ function checkRequiredPackages(
     packageManager: manifest.project.packageManager ?? facts.packageManager,
   };
   const knownIds = new Set(
-    adapter.buildPlan(compatibleFacts).constraints.map((constraint) => constraint.id),
+    adapter.catalogConstraints(compatibleFacts).map((constraint) => constraint.id),
   );
   const selectedIds = manifest.constraints
     .map((constraint) => constraint.id)
     .filter((id) => knownIds.has(id));
-  const plan = adapter.buildPlan(compatibleFacts, { constraints: selectedIds });
+  const requiredPackages =
+    selectedIds.length > 0
+      ? adapter.buildPlan(compatibleFacts, { constraints: selectedIds }).requiredPackages
+      : [];
   const packageJsonPath = join(root, 'package.json');
 
   if (!existsSync(packageJsonPath)) {
@@ -248,7 +251,7 @@ function checkRequiredPackages(
     );
   const declared = new Set(sections.flatMap((section) => Object.keys(section)));
 
-  for (const spec of plan.requiredPackages) {
+  for (const spec of requiredPackages) {
     const name = packageName(spec);
     if (!declared.has(name)) {
       addFinding(

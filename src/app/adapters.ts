@@ -56,17 +56,4 @@ export function manifestConstraint(constraint: ConstraintDefinition): ManifestCo
   };
 }
 
-export function computePreset(
-  catalogConstraints: readonly ConstraintDefinition[],
-  manifestConstraints: readonly ManifestConstraint[],
-): string {
-  const catalogModes = new Map(catalogConstraints.map((c) => [c.id, c.mode]));
-  if (
-    catalogConstraints.length > 0 &&
-    manifestConstraints.length === catalogConstraints.length &&
-    manifestConstraints.every((c) => catalogModes.get(c.id) === c.mode)
-  ) {
-    return 'minimal';
-  }
-  return 'custom';
-}
+export { computePreset } from '../core/selection.ts';

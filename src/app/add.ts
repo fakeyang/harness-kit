@@ -293,11 +293,11 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
     nextHooks = undefined;
   }
 
-  const catalogAll = adapter.buildPlan(compatibleFacts).constraints;
+  const catalogAll = adapter.catalogConstraints(compatibleFacts);
   const nextManifest: ProjectManifest = {
     ...manifest,
     generator: { ...manifest.generator, version: TOOL_VERSION },
-    preset: computePreset(catalogAll, combinedConstraints),
+    preset: computePreset(adapter.presets, catalogAll, combinedConstraints),
     constraints: combinedConstraints,
     files: nextFiles,
     ...(nextHooks === undefined ? {} : { hooks: nextHooks }),

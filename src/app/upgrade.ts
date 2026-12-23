@@ -67,17 +67,14 @@ export function planUpgrade(root: string, options: UpgradeOptions = {}): Upgrade
 
   const facts = detectProject(root);
   const packageManager = manifest.project.packageManager ?? facts.packageManager ?? 'npm';
-  const adapter = adapterFor({
+  const compatibleFacts = {
     ...facts,
     stack: manifest.project.stack,
     packageManager,
-  });
-  const catalog = adapter.buildPlan({
-    ...facts,
-    stack: manifest.project.stack,
-    packageManager,
-  });
-  const catalogById = new Map(catalog.constraints.map((c) => [c.id, c] as const));
+  };
+  const adapter = adapterFor(compatibleFacts);
+  const catalogConstraints = adapter.catalogConstraints(compatibleFacts);
+  const catalogById = new Map(catalogConstraints.map((c) => [c.id, c] as const));
   const notices: UpgradeNotice[] = [];
 
   const candidates: ManifestConstraint[] = manifest.constraints.map((existing) => {
@@ -430,7 +427,7 @@ export function planUpgrade(root: string, options: UpgradeOptions = {}): Upgrade
   }
 
   const existingConstraintIds = new Set(manifest.constraints.map((constraint) => constraint.id));
-  const suggestions: UpgradeSuggestion[] = catalog.constraints
+  const suggestions: UpgradeSuggestion[] = catalogConstraints
     .filter((constraint) => !existingConstraintIds.has(constraint.id))
     .map((constraint) => ({
       constraintId: constraint.id,
@@ -439,7 +436,7 @@ export function planUpgrade(root: string, options: UpgradeOptions = {}): Upgrade
         'This constraint is available in the current catalog but is not selected in the manifest.',
     }));
 
-  const nextPreset = computePreset(catalog.constraints, updatedConstraints);
+  const nextPreset = computePreset(adapter.presets, catalogConstraints, updatedConstraints);
   const updatedManifest: ProjectManifest = {
     ...manifest,
     generator: { ...manifest.generator, version: TOOL_VERSION },

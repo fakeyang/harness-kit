@@ -11,8 +11,23 @@ import type {
   TemplateDefinition,
 } from '../../core/types.ts';
 import { executableCommand, typescriptTemplates } from './templates.ts';
+import { computePreset, resolveSelection } from '../../core/selection.ts';
 
-function constraints(packageManager: PackageManagerName): ConstraintDefinition[] {
+const MINIMAL_PRESET_IDS = [
+  'ts/lint',
+  'ts/format',
+  'ts/typecheck',
+  'ts/test',
+  'ts/coverage',
+  'ts/no-empty-catch',
+];
+
+const TYPESCRIPT_PRESETS = [
+  { name: 'minimal', constraints: MINIMAL_PRESET_IDS },
+  { name: 'governance', constraints: ['repo/agents-md'] },
+];
+
+function catalogFor(packageManager: PackageManagerName): ConstraintDefinition[] {
   return [
     {
       id: 'ts/lint',
@@ -173,6 +188,32 @@ function constraints(packageManager: PackageManagerName): ConstraintDefinition[]
       ],
       packages: ['typescript@^6.0.3'],
     },
+    {
+      id: 'repo/agents-md',
+      title: 'Keep AGENTS.md complete and concise',
+      description:
+        'Require a project-owned AGENTS.md with non-empty Commands and Conventions sections and a line budget.',
+      category: 'docs',
+      stages: ['pre-push', 'ci'],
+      mode: 'enforce',
+      checkCommand: ['node', 'scripts/check-agents-md.mjs'],
+      remediation:
+        'Fill in the missing Commands or Conventions section, or trim AGENTS.md under the line budget.',
+      selftest: {
+        mode: 'fixture',
+        command: ['node', 'scripts/check-agents-md.mjs'],
+        positiveArgs: ['.harness/fixtures/agents-md/good.md'],
+        negativeArgs: ['.harness/fixtures/agents-md/bad.md'],
+        negativeMustContain: 'missing required section: ## Conventions',
+      },
+      files: [
+        'AGENTS.md',
+        'scripts/check-agents-md.mjs',
+        '.harness/fixtures/agents-md/good.md',
+        '.harness/fixtures/agents-md/bad.md',
+      ],
+      packages: [],
+    },
   ];
 }
 
@@ -296,6 +337,23 @@ const ALL_FILES: readonly FileSpec[] = [
   { path: '.githooks/pre-commit', templateId: 'ts/pre-commit', ownership: 'managed', mode: 0o755 },
   { path: '.githooks/pre-push', templateId: 'ts/pre-push', ownership: 'managed', mode: 0o755 },
   { path: '.github/workflows/ci.yml', templateId: 'ts/ci', ownership: 'managed' },
+  { path: 'AGENTS.md', templateId: 'repo/agents-md', ownership: 'seeded' },
+  {
+    path: 'scripts/check-agents-md.mjs',
+    templateId: 'repo/check-agents-md',
+    ownership: 'managed',
+    mode: 0o755,
+  },
+  {
+    path: '.harness/fixtures/agents-md/good.md',
+    templateId: 'repo/agents-md-good',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/agents-md/bad.md',
+    templateId: 'repo/agents-md-bad',
+    ownership: 'managed',
+  },
 ];
 
 const ALL_REQUIRED_PACKAGES = [
@@ -309,39 +367,44 @@ const ALL_REQUIRED_PACKAGES = [
   '@vitest/coverage-v8',
 ];
 
+function packageManagerForFacts(facts: ProjectFacts): PackageManagerName {
+  if (facts.stack !== 'typescript-node') {
+    throw new HarnessError(
+      'unsupported-stack',
+      'The TypeScript adapter requires a project with package.json or tsconfig.json.',
+    );
+  }
+
+  const packageManager = facts.packageManager ?? 'npm';
+  if (packageManager !== 'pnpm' && packageManager !== 'npm') {
+    throw new HarnessError(
+      'unsupported-package-manager',
+      `The first vertical slice supports pnpm and npm; detected ${packageManager}.`,
+    );
+  }
+  return packageManager;
+}
+
 export const typescriptAdapter: StackAdapter = {
   id: 'typescript-node',
   stack: 'typescript-node',
   displayName: 'TypeScript / Node',
+  presets: TYPESCRIPT_PRESETS,
   templates: typescriptTemplates,
 
+  catalogConstraints(facts: ProjectFacts): ConstraintDefinition[] {
+    return catalogFor(packageManagerForFacts(facts));
+  },
+
   buildPlan(facts: ProjectFacts, selection?: SelectionOptions): AdapterPlan {
-    if (facts.stack !== 'typescript-node') {
-      throw new HarnessError(
-        'unsupported-stack',
-        'The TypeScript adapter requires a project with package.json or tsconfig.json.',
-      );
-    }
+    const packageManager = packageManagerForFacts(facts);
+    const catalog = catalogFor(packageManager);
+    const resolved = resolveSelection(TYPESCRIPT_PRESETS, catalog, selection);
+    const includedIds = new Set(resolved.ids);
+    const reportIds = new Set(resolved.reportIds);
 
-    const packageManager = facts.packageManager ?? 'npm';
-    if (packageManager !== 'pnpm' && packageManager !== 'npm') {
-      throw new HarnessError(
-        'unsupported-package-manager',
-        `The first vertical slice supports pnpm and npm; detected ${packageManager}.`,
-      );
-    }
-
-    const includedIds =
-      selection?.constraints === undefined ? undefined : new Set(selection.constraints);
-    const excludedIds = new Set(selection?.exclude ?? []);
-    const reportIds = new Set(selection?.report ?? []);
-
-    const chosenConstraints = constraints(packageManager)
-      .filter(
-        (constraint) =>
-          (includedIds === undefined || includedIds.has(constraint.id)) &&
-          !excludedIds.has(constraint.id),
-      )
+    const chosenConstraints = catalog
+      .filter((constraint) => includedIds.has(constraint.id))
       .map((constraint) =>
         reportIds.has(constraint.id) ? { ...constraint, mode: 'report' as const } : constraint,
       );
@@ -361,13 +424,7 @@ export const typescriptAdapter: StackAdapter = {
       constraints: chosenConstraints,
       files: ALL_FILES.filter((file) => neededFiles.has(file.path)).map((file) => ({ ...file })),
       requiredPackages: ALL_REQUIRED_PACKAGES.filter((pkg) => neededPackages.has(pkg)),
-      preset:
-        selection?.preset ??
-        (selection?.constraints !== undefined ||
-        selection?.exclude !== undefined ||
-        (selection?.report !== undefined && selection.report.length > 0)
-          ? 'custom'
-          : 'minimal'),
+      preset: computePreset(TYPESCRIPT_PRESETS, catalog, chosenConstraints),
     };
   },
 

@@ -25,7 +25,7 @@ The target project owns `.harness/manifest.json`. It is committed with the proje
 - `schemaVersion`: the manifest schema version, independent of the generator version.
 - `generator`: the tool name and the version that last wrote the manifest.
 - `project`: the detected stack, package manager, and project name.
-- `preset`: the selected profile (`minimal` when all catalog constraints are selected with their default modes, or `custom` for subsets, report-mode selections, or subsets produced by `add` / `retire`).
+- `preset`: the selected profile (`minimal` when the six default TypeScript constraints are selected at their default `enforce` modes, `governance` when the adapter's `governance` preset constraint ids (`repo/agents-md` in this release) are selected at their default modes, or `custom` for other subsets, report-mode selections, or mixed sets produced by `add` / `retire`). Preset labels are computed from each adapter's `presets` definitions via `computePreset` in `src/core/selection.ts`, so an existing `minimal` project stays `minimal` when the adapter catalog grows with non-`minimal` constraints.
 - `constraints`: the selected constraints, including stage, mode, check command, and selftest spec.
 - `files`: every generated, seeded, or adopted (`--adopt`) file, including template provenance, ownership, optional mode, and hash. While a `merge` sidecar is pending for a file, the entry also carries `pendingMergeTargetSha256` (the target file's content hash when the sidecar was proposed or last reused). It is an optional field within `schemaVersion: 1`, so manifests without it remain valid.
 - `hooks`: the hook directory and whether it was activated in the local Git configuration.

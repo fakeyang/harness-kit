@@ -39,7 +39,7 @@ Options:
   --exclude <ids>        Comma-separated constraint ids to exclude (plan/init)
   --report <ids>         Run selected constraints in report mode (plan/init/add) or switch manifest constraints to report mode (upgrade)
   --enforce <ids>        Switch manifest constraints to enforce mode (upgrade)
-  --preset <name>        Preset name: minimal (plan/init; subsets default to preset "custom")
+  --preset <name>        Preset name: minimal or governance (plan/init; subsets default to preset "custom")
   --adopt                With init/add, keep conflicting files unchanged and track as manual
   --path <paths>         Comma-separated manifest paths to limit resolve to (resolve)
   --no-hooks             Do not set core.hooksPath during init or add
@@ -298,7 +298,9 @@ export function addText(
   if (plan.adopted.length > 0)
     lines.push(`Adopted existing files (manual): ${plan.adopted.join(', ')}`);
   for (const warning of plan.warnings) lines.push(`Warning: ${warning}`);
-  if (plan.missingPackages.length > 0 && plan.installCommand !== null) {
+  if (plan.requiredPackages.length === 0 && plan.missingPackages.length === 0) {
+    lines.push('Added constraints require no additional npm packages.');
+  } else if (plan.missingPackages.length > 0 && plan.installCommand !== null) {
     lines.push(`Install missing required packages: ${plan.installCommand}`);
   } else {
     lines.push('Required packages for added constraints are already declared in package.json.');
