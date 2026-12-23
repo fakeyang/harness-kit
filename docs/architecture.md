@@ -11,7 +11,7 @@ It is not:
 - a replacement for the project's formatter, linter, type checker, or test runner;
 - an LLM. The calling agent performs design judgment and user interaction.
 
-The generated checks use native project tools. The tool is involved only when constraints are designed, generated, verified, audited, or upgraded.
+The generated checks use native project tools. The tool is involved only when constraints are designed, generated, verified, audited, or upgraded. For the core invariants, state models, and a worked end-to-end example connecting this architecture, see [methodology.md](methodology.md) ([中文](methodology.zh-CN.md)).
 
 ## Layers
 

@@ -75,7 +75,7 @@ For development tasks in this repository that change code, tests, templates, man
 
 ## Layering and file-write rules
 
-See `docs/architecture.md` and `docs/upgrade.md` for full details.
+See `docs/architecture.md` and `docs/upgrade.md` for full details. `docs/methodology.md` (and `docs/methodology.zh-CN.md`) explains the cross-command core invariants and state models; keep it in sync when lifecycle invariants change.
 
 - `src/cli/`: `main.ts` is thin command dispatch and exit codes (`args.ts` for argument parsing and validation, `format.ts` for text/JSON formatting). No template logic or file-writing policy.
 - `src/app/`: use cases. Never call `writeFileSync` or mutate project files directly; build a `ChangeSet` and apply it through `applyChangeSet` in `src/core/change-set.ts`.
@@ -92,7 +92,7 @@ See `docs/architecture.md` and `docs/upgrade.md` for full details.
 - Never hand-edit `.harness/manifest.json` in target projects or in `fixtures/ts-minimal`. It records content hashes and template versions; update it through the CLI or manifest helpers.
 - `managed` files may only be `update`d when their current hash matches the manifest. On mismatch, `upgrade` writes a `<path>.new` `merge` sidecar and leaves the original and its manifest hash/version untouched (skipped when current bytes already match the new template). After the owner merges a sidecar, `resolve --apply` records the target's current hash and deletes sidecars through `applyChangeSet`; merge detection compares content hashes only (never `mtime`): target equals `.new`, or (with `pendingMergeTargetSha256` recorded) differs from both `pendingMergeTargetSha256` and the baseline `sha256`. Otherwise (unchanged, reverted to baseline, or legacy non-identical sidecar without recorded hash) it keeps both the old baseline `sha256` and old `templateVersion` (plus a `plan.warnings` entry) so a later `upgrade` proposes `merge` for local edits or cleanly `update`s a reverted baseline target; resolved entries have `pendingMergeTargetSha256` cleared. Do not hand-edit manifest hashes to do this.
 - `seeded` files (e.g. `tsconfig.json`) are created once and skipped if present. Never overwrite them in `init` or `upgrade`.
-- Changing rendered template output requires bumping that template's `version` in `src/adapters/typescript/templates.ts`. Otherwise `planUpgrade` (`template.version <= file.templateVersion`) will never propose the change.
+- Changing rendered template output requires bumping that template's `version` in `src/adapters/typescript/templates.ts`. Otherwise `planUpgrade` (`template.version <= file.templateVersion`) will never propose the change. Deliberate exception: a `seeded` skeleton whose `upgrade` disposition is only `notify-only` may keep its version when bumping would only create unresolvable `template-update-available` warnings; record the reason in `docs/upgrade.md`.
 - Updating constraints or required packages changes what manifests store; keep `plan`, `init`, `upgrade`, and `audit` behavior consistent with `docs/manifest.md` and `docs/upgrade.md`.
 
 ## Constraints and selftests
