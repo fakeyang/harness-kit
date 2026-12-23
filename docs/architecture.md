@@ -94,7 +94,8 @@ There is no rule interpreter. A constraint is a metadata record plus one of:
 
 - a command that invokes an existing tool;
 - a project-owned check script;
-- a config file that changes an existing tool's behavior.
+- a config file that changes an existing tool's behavior;
+- a pure-file template with `stages: []`, `checkCommand: []`, and `selftest: { mode: "file", files: [...] }` (file-presence/content selftest only, no hook or CI wiring).
 
 For example, "no empty catch" is metadata plus a TypeScript-compiler-API script plus fixture files. "Type checking" is metadata plus a command that invokes `tsc --noEmit`. The metadata exists so the tool can audit wiring, self-tests, ownership, and retirement; it does not execute arbitrary rule logic.
 

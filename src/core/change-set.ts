@@ -6,7 +6,7 @@ import { sha256 } from './hash.ts';
 import { resolveInsideRoot } from './paths.ts';
 import { MANIFEST_PATH } from './types.ts';
 import type { ChangeSet, PlannedChange } from './types.ts';
-import { manifestText } from './manifest.ts';
+import { manifestText, validateManifest } from './manifest.ts';
 
 export interface ApplyResult {
   applied: string[];
@@ -62,6 +62,8 @@ function validateChange(root: string, change: PlannedChange): void {
 
 function validateManifestWrite(changeSet: ChangeSet): void {
   if (changeSet.manifest === undefined) return;
+
+  validateManifest(changeSet.manifest);
 
   const target = resolveInsideRoot(changeSet.root, MANIFEST_PATH);
   const exists = existsSync(target);

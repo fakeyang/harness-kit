@@ -1,6 +1,8 @@
+import { readFileSync, statSync } from 'node:fs';
 import { runCommand, type CommandResult } from '../core/commands.ts';
 import { readManifest } from '../core/manifest.ts';
 import { HarnessError } from '../core/errors.ts';
+import { resolveInsideRoot } from '../core/paths.ts';
 import type { SelftestResult, SelftestSpec } from '../core/types.ts';
 
 interface SelftestCheck {
@@ -96,6 +98,58 @@ function runFixtureCheck(
   ];
 }
 
+function checkFile(root: string, path: string): SelftestCheck {
+  const isJson = path.toLowerCase().endsWith('.json');
+  const label = isJson
+    ? `file exists, is non-empty, and is valid JSON: ${path}`
+    : `file exists and is non-empty: ${path}`;
+  try {
+    const absolute = resolveInsideRoot(root, path);
+    const stats = statSync(absolute);
+    if (!stats.isFile()) {
+      return { label, passed: false, exitCode: null, output: 'Path is not a regular file.' };
+    }
+    const content = readFileSync(absolute, 'utf8');
+    if (content.trim().length === 0) {
+      return { label, passed: false, exitCode: null, output: 'File is empty or whitespace-only.' };
+    }
+    if (path.toLowerCase().endsWith('.json')) {
+      try {
+        JSON.parse(content);
+      } catch (error) {
+        return {
+          label,
+          passed: false,
+          exitCode: null,
+          output: `Invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
+        };
+      }
+    }
+    return { label, passed: true, exitCode: null, output: '' };
+  } catch (error) {
+    return {
+      label,
+      passed: false,
+      exitCode: null,
+      output: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+function runFileCheck(root: string, spec: SelftestSpec): SelftestCheck[] {
+  if (spec.files === undefined || spec.files.length === 0) {
+    return [
+      {
+        label: 'file selftest configuration',
+        passed: false,
+        exitCode: null,
+        output: 'File selftest requires a non-empty files array.',
+      },
+    ];
+  }
+  return spec.files.map((path) => checkFile(root, path));
+}
+
 export function runSelftests(root: string, constraintIds?: string[]): SelftestResult[] {
   const manifest = readManifest(root);
   let selected = manifest.constraints;
@@ -124,7 +178,9 @@ export function runSelftests(root: string, constraintIds?: string[]): SelftestRe
     const checks =
       constraint.selftest.mode === 'fixture'
         ? runFixtureCheck(root, constraint.selftest, constraint.checkCommand)
-        : [execute(root, constraint.checkCommand, 'smoke run must pass').check];
+        : constraint.selftest.mode === 'file'
+          ? runFileCheck(root, constraint.selftest)
+          : [execute(root, constraint.checkCommand, 'smoke run must pass').check];
 
     return {
       constraintId: constraint.id,

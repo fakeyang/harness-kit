@@ -21,7 +21,7 @@ export type ConstraintCategory =
 
 export type ConstraintStage = 'pre-commit' | 'pre-push' | 'ci';
 export type ConstraintMode = 'report' | 'ratchet' | 'enforce';
-export type SelftestMode = 'smoke' | 'fixture';
+export type SelftestMode = 'smoke' | 'fixture' | 'file';
 export type StackName = 'typescript-node' | 'python' | 'unknown';
 export type PackageManagerName = 'pnpm' | 'npm' | 'yarn' | 'bun';
 export type ChangeAction = 'create' | 'update' | 'merge' | 'delete' | 'skip';
@@ -33,6 +33,7 @@ export interface SelftestSpec {
   positiveArgs?: string[];
   negativeArgs?: string[];
   negativeMustContain?: string;
+  files?: string[];
 }
 
 export interface ConstraintDefinition {
