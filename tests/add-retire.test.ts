@@ -923,6 +923,114 @@ test('retire missing-template files keeps multiple files on disk, but keeps know
   assert.equal(existsSync(join(root, 'docs/legacy-a/known.txt')), true);
 });
 
+test('retire notes leftover untracked sidecars for missing-template targets kept on disk without deleting them', (t) => {
+  const root = makeTypeScriptProject(t);
+  seedLegacyPlaywright(root, t);
+  const filePath = 'playwright.harness.config.ts';
+  const targetBytes = readFileSync(join(root, filePath));
+  const sidecarBytes = Buffer.from('distinctive untracked sidecar bytes\n');
+  writeFileSync(join(root, `${filePath}.new`), sidecarBytes);
+
+  const plan = planRetire(root, { constraints: ['ts/playwright-evaluation'] });
+  assert.equal(
+    plan.changes.some((change) => change.path === `${filePath}.new`),
+    false,
+  );
+  assert.equal(
+    plan.changes.some((change) => change.path === filePath && change.action === 'delete'),
+    false,
+  );
+  const notice = plan.notices.find((n) => n.path === filePath && n.kind === 'left-in-place');
+  assert.ok(notice);
+  assert.equal(notice.message.includes(`${filePath}.new`), true, notice.message);
+  assert.equal(notice.message.includes('also remains on disk untracked'), true, notice.message);
+
+  const applied = applyRetire(plan);
+  assert.equal(Buffer.compare(readFileSync(join(root, filePath)), targetBytes), 0);
+  assert.equal(Buffer.compare(readFileSync(join(root, `${filePath}.new`)), sidecarBytes), 0);
+  assert.equal(
+    readManifest(root).files.some((file) => file.path === filePath),
+    false,
+  );
+  assert.equal(applied.audit.summary.errors, 0);
+  assert.equal(applied.audit.summary.warnings, 0);
+
+  const audit = auditProject(root);
+  assert.deepEqual(audit.summary, { errors: 0, warnings: 0, info: audit.summary.info });
+  assert.equal(
+    audit.findings.some((finding) => finding.code === 'merge-pending'),
+    false,
+  );
+  assert.deepEqual(planResolve(root).targets, []);
+  assert.throws(
+    () => planResolve(root, { paths: [filePath] }),
+    (error: unknown) => hasErrorCode(error, 'resolve-invalid'),
+  );
+});
+
+test('retire notes leftover untracked sidecars when missing-template target is already absent on disk', (t) => {
+  const root = makeTypeScriptProject(t);
+  seedLegacyPlaywright(root, t);
+  const filePath = '.harness/fixtures/playwright/server.mjs';
+  unlinkSync(join(root, filePath));
+  const sidecarBytes = Buffer.from('orphan sidecar bytes for absent target\n');
+  writeFileSync(join(root, `${filePath}.new`), sidecarBytes);
+
+  const plan = planRetire(root, { constraints: ['ts/playwright-evaluation'] });
+  assert.equal(
+    plan.changes.some((change) => change.path === `${filePath}.new`),
+    false,
+  );
+  assert.equal(
+    plan.changes.some(
+      (change) =>
+        change.path === filePath && (change.action === 'delete' || change.action === 'create'),
+    ),
+    false,
+  );
+  const notice = plan.notices.find((n) => n.path === filePath && n.kind === 'missing-file');
+  assert.ok(notice);
+  assert.equal(
+    notice.message.includes('is already absent on disk; removed it from manifest tracking'),
+    true,
+  );
+  assert.equal(notice.message.includes(`${filePath}.new`), true, notice.message);
+  assert.equal(notice.message.includes('also remains on disk untracked'), true, notice.message);
+
+  applyRetire(plan);
+  assert.equal(existsSync(join(root, filePath)), false);
+  assert.equal(Buffer.compare(readFileSync(join(root, `${filePath}.new`)), sidecarBytes), 0);
+  const audit = auditProject(root);
+  assert.equal(audit.summary.errors, 0, JSON.stringify(audit.findings));
+  assert.equal(
+    audit.findings.some((finding) => finding.code === 'merge-pending'),
+    false,
+  );
+});
+
+test('retire still notes existing sidecar of locally modified managed file left on disk and keeps bytes', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { installHooks: false });
+  const filePath = '.oxlintrc.json';
+  writeFileSync(join(root, filePath), `${readFileSync(join(root, filePath), 'utf8')}\n`);
+  const targetBytes = readFileSync(join(root, filePath));
+  const sidecarBytes = Buffer.from('modified managed sidecar bytes\n');
+  writeFileSync(join(root, `${filePath}.new`), sidecarBytes);
+
+  const plan = planRetire(root, { constraints: ['ts/lint'] });
+  const notice = plan.notices.find((n) => n.path === filePath && n.kind === 'left-in-place');
+  assert.ok(notice);
+  assert.equal(notice.message.includes(`note ${filePath}.new also remains`), true, notice.message);
+
+  applyRetire(plan);
+  assert.equal(Buffer.compare(readFileSync(join(root, filePath)), targetBytes), 0);
+  assert.equal(Buffer.compare(readFileSync(join(root, `${filePath}.new`)), sidecarBytes), 0);
+  assert.equal(
+    readManifest(root).files.some((file) => file.path === filePath),
+    false,
+  );
+});
+
 test('retire of unknown constraint stays conservative when another unknown constraint remains selected', (t) => {
   const root = makeTypeScriptProject(t);
   initializeProject(root, { installHooks: false });
