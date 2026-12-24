@@ -46,6 +46,7 @@ Options:
   --adopt                With init/add, keep conflicting files unchanged and track as manual
   --path <paths>         Comma-separated manifest paths to limit resolve to (resolve)
   --no-hooks             Do not set core.hooksPath during init or add
+  --no-ci                Omit ci stage from selected constraints and skip ci.yml unless other constraints use ci (plan/init/add)
   --help                 Show this help
   --version              Show the version
 `;

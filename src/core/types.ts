@@ -58,6 +58,7 @@ export interface SelectionOptions {
   report?: string[];
   ratchet?: string[];
   preset?: string;
+  noCi?: boolean;
 }
 
 export interface PresetDefinition {

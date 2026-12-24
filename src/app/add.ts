@@ -85,6 +85,7 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
     constraints: requestedIds,
     ...(reportIds.length > 0 ? { report: reportIds } : {}),
     ...(ratchetIds.length > 0 ? { ratchet: ratchetIds } : {}),
+    ...(options.noCi === true ? { noCi: true } : {}),
   });
 
   const existingIds = new Set(manifest.constraints.map((constraint) => constraint.id));
@@ -100,6 +101,7 @@ export function planAdd(root: string, options: AddOptions): AddPlan {
     constraints: requestedIds,
     ...(reportIds.length > 0 ? { report: reportIds } : {}),
     ...(ratchetIds.length > 0 ? { ratchet: ratchetIds } : {}),
+    ...(options.noCi === true ? { noCi: true } : {}),
   });
   const addedIds = addedPlan.constraints.map((constraint) => constraint.id);
   const addedConstraints = addedPlan.constraints.map((constraint) =>
