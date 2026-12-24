@@ -164,6 +164,9 @@ function main(): void {
         } else {
           process.stdout.write(baselinePlanText(plan, applied));
         }
+        if (applied !== null && applied.audit.summary.errors > 0) {
+          process.exitCode = 1;
+        }
         break;
       }
       case 'resolve': {
