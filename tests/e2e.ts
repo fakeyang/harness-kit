@@ -401,6 +401,7 @@ test(
       applied: { audit: AuditReport } | null;
     }>(['upgrade', '--root', root, '--enforce', 'ts/lint', '--apply'], root);
     assert.equal(appliedSwitch.applied !== null, true);
+    assert.equal(appliedSwitch.applied?.audit.summary.errors, 0);
     assert.equal(readManifest(root).constraints.find((c) => c.id === 'ts/lint')?.mode, 'enforce');
     assertCleanAudit(root);
 
@@ -717,7 +718,32 @@ test(
     assert.equal(readFileSync(prePushPath, 'utf8').includes('harness-ratchet.mjs'), false);
     assertCleanAudit(root);
 
-    cliJson(['upgrade', '--root', root, '--ratchet', 'ts/lint,ts/typecheck', '--apply'], root);
+    const ratchetUpgrade = run(
+      [
+        process.execPath,
+        CLI_PATH,
+        'upgrade',
+        '--root',
+        root,
+        '--ratchet',
+        'ts/lint,ts/typecheck',
+        '--apply',
+        '--json',
+      ],
+      root,
+    );
+    assert.equal(ratchetUpgrade.exitCode, 1, ratchetUpgrade.stderr || ratchetUpgrade.stdout);
+    const ratchetUpgradeJson = JSON.parse(ratchetUpgrade.stdout) as {
+      applied: { audit: AuditReport } | null;
+    };
+    assert.ok(ratchetUpgradeJson.applied !== null);
+    assert.ok(ratchetUpgradeJson.applied.audit.summary.errors > 0);
+    assert.equal(
+      ratchetUpgradeJson.applied.audit.findings
+        .filter((f) => f.severity === 'error')
+        .every((f) => f.code === 'baseline-missing'),
+      true,
+    );
     assert.equal(readFileSync(preCommitPath, 'utf8').includes('harness-ratchet.mjs'), true);
     assert.equal(readFileSync(prePushPath, 'utf8').includes('harness-ratchet.mjs'), true);
     cliJson(['baseline', '--root', root, '--apply'], root);

@@ -148,7 +148,10 @@ function main(): void {
         } else {
           process.stdout.write(upgradeText(plan, applied, selftests));
         }
-        if (selftests !== null && selftests.some((result) => !result.passed)) {
+        if (
+          (applied !== null && applied.audit.summary.errors > 0) ||
+          (selftests !== null && selftests.some((result) => !result.passed))
+        ) {
           process.exitCode = 1;
         }
         break;

@@ -207,6 +207,7 @@ export function upgradeText(
         `  - ${sidecar.path} (review and merge into ${sidecar.target}, then run resolve --apply)`,
       );
     }
+    appendAuditAndSelftestLines(lines, applied.audit, null, 'upgrade');
   } else if (plan.changes.length > 0 || plan.manifest !== undefined) {
     lines.push('', 'Dry run. Re-run with --apply to write the planned changes.');
   }

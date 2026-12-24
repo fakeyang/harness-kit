@@ -1,4 +1,5 @@
 import { applyChangeSet, type ApplyResult } from '../core/change-set.ts';
+import { auditProject } from './audit.ts';
 import { commandToText } from '../core/commands.ts';
 import {
   DEFAULT_RATCHET_BASELINE_PATH,
@@ -19,6 +20,7 @@ import {
 import { detectProject } from '../core/project.ts';
 import { TOOL_VERSION } from '../core/types.ts';
 import type {
+  AuditReport,
   ConstraintMode,
   ConstraintStage,
   ManifestConstraint,
@@ -47,6 +49,10 @@ export interface UpgradeOptions {
   report?: string[];
   enforce?: string[];
   ratchet?: string[];
+}
+
+export interface UpgradeApplyResult extends ApplyResult {
+  audit: AuditReport;
 }
 
 export function planUpgrade(root: string, options: UpgradeOptions = {}): UpgradePlan {
@@ -596,12 +602,12 @@ export function planUpgrade(root: string, options: UpgradeOptions = {}): Upgrade
   };
 }
 
-export function applyUpgrade(plan: UpgradePlan): ApplyResult {
+export function applyUpgrade(plan: UpgradePlan): UpgradeApplyResult {
   if (plan.manifest === undefined && plan.changes.length === 0) {
-    return { applied: [], sidecars: [] };
+    return { applied: [], sidecars: [], audit: auditProject(plan.root) };
   }
 
-  return applyChangeSet({
+  const result = applyChangeSet({
     schemaVersion: 1,
     command: 'upgrade',
     root: plan.root,
@@ -609,4 +615,5 @@ export function applyUpgrade(plan: UpgradePlan): ApplyResult {
     ...(plan.manifest === undefined ? {} : { manifest: plan.manifest }),
     expectedManifestHash: plan.expectedManifestHash,
   });
+  return { ...result, audit: auditProject(plan.root) };
 }
