@@ -526,15 +526,20 @@ export const typescriptAdapter: StackAdapter = {
     const reportIds = new Set(resolved.reportIds);
     const ratchetIds = new Set(resolved.ratchetIds);
 
+    const noCi = selection?.noCi === true;
     const chosenConstraints = catalog
       .filter((constraint) => includedIds.has(constraint.id))
-      .map((constraint) =>
-        reportIds.has(constraint.id)
-          ? { ...constraint, mode: 'report' as const }
+      .map((constraint) => {
+        const mode = reportIds.has(constraint.id)
+          ? ('report' as const)
           : ratchetIds.has(constraint.id)
-            ? { ...constraint, mode: 'ratchet' as const }
-            : constraint,
-      );
+            ? ('ratchet' as const)
+            : constraint.mode;
+        const stages = noCi
+          ? constraint.stages.filter((stage) => stage !== 'ci')
+          : [...constraint.stages];
+        return { ...constraint, mode, stages };
+      });
 
     const neededFiles = new Set<string>(
       chosenConstraints.flatMap((constraint) => constraint.files),

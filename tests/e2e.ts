@@ -324,6 +324,62 @@ for (const scenario of [
 }
 
 test(
+  'fresh --no-ci pnpm project: omits ci.yml, runs selftests and blocking local hooks, audits clean',
+  { timeout: 420_000 },
+  (t) => {
+    const root = makeCleanProject(t, 'no-ci', 'pnpm@12.6.0');
+    runOk(['git', 'init', '-q'], root);
+
+    const initResult = runOk(
+      [process.execPath, CLI_PATH, 'init', '--no-ci', '--root', root, '--json'],
+      root,
+      120_000,
+    );
+    const parsedInit = JSON.parse(initResult.stdout) as { requiredPackages: string[] };
+    assert.equal(existsSync(join(root, '.github', 'workflows', 'ci.yml')), false);
+    assert.equal(existsSync(join(root, '.githooks', 'pre-commit')), true);
+    assert.equal(existsSync(join(root, '.githooks', 'pre-push')), true);
+
+    runOk(['pnpm', 'add', '-D', ...parsedInit.requiredPackages], root, 300_000);
+
+    const manifest = readManifest(root);
+    assert.equal(
+      manifest.files.some((file) => file.path === '.github/workflows/ci.yml'),
+      false,
+    );
+    assert.equal(
+      manifest.constraints.some((constraint) => constraint.stages.includes('ci')),
+      false,
+    );
+    assert.deepEqual(
+      manifest.constraints.find((constraint) => constraint.id === 'ts/coverage')?.stages,
+      [],
+    );
+
+    assertAllSelftestsPass(root, 6);
+    assertCleanAudit(root);
+
+    const preCommitPath = join(root, '.githooks', 'pre-commit');
+    const prePushPath = join(root, '.githooks', 'pre-push');
+    assert.equal(run([preCommitPath], root, 120_000).exitCode, 0);
+    assert.equal(run([prePushPath], root, 120_000).exitCode, 0);
+
+    const badFile = join(root, 'src', 'no-ci-bad.ts');
+    writeFileSync(badFile, 'debugger;\nexport const bad = 1;\n');
+    const blocked = run([preCommitPath], root, 120_000);
+    assert.notEqual(blocked.exitCode, 0);
+    assert.equal(
+      `${blocked.stdout}\n${blocked.stderr}`.includes('debugger'),
+      true,
+      `expected oxlint debugger diagnostic:\n${blocked.stdout}\n${blocked.stderr}`,
+    );
+    rmSync(badFile);
+    assert.equal(run([preCommitPath], root, 120_000).exitCode, 0);
+    assertCleanAudit(root);
+  },
+);
+
+test(
   'fresh pnpm subset project selftests only the selected constraints',
   { timeout: 240_000 },
   (t) => {

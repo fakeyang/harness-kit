@@ -97,6 +97,7 @@ See `docs/architecture.md` and `docs/upgrade.md` for full details. `docs/methodo
 
 ## Constraints and selftests
 
+- `manifest.constraints[].stages` records effective stages, while catalog definitions keep recommended `stages`. `SelectionOptions.noCi` (`--no-ci` on `plan`/`init`/`add`) strips `ci` in `buildPlan`, driving stage-file selection (`ci.yml` omitted unless other constraints still use `ci`), manifest `stages`, and `audit`/`upgrade`/`retire` behavior. Do not change `computePreset` or `ts/ci` bytes for `noCi`; keep `preset` computed from ids and modes only.
 - Every command-backed constraint must prove it can fail (`file` selftests only prove file presence/regular-file/non-whitespace content/JSON validity, and `smoke` selftests only prove exit 0). Fixture selftests require `positiveArgs`, `negativeArgs`, and a non-blank `negativeMustContain` matching the real tool's diagnostic text (never rely on exit code alone).
 - Match `negativeMustContain` against full command output; `SelftestResult.checks[].output` is only a 4,000-character display excerpt.
 - Keep selftest fixtures under `.harness/fixtures/` excluded from normal lint/format/typecheck/test/coverage configs so intentionally broken inputs never fail normal project commands.

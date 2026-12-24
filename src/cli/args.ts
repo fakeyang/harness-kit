@@ -7,6 +7,7 @@ export interface CliOptions {
   json: boolean;
   apply: boolean;
   installHooks: boolean;
+  noCi: boolean;
   constraints: string[];
   exclude: string[];
   report: string[];
@@ -69,6 +70,7 @@ export function parseArgs(argv: string[]): CliOptions {
     json: false,
     apply: false,
     installHooks: true,
+    noCi: false,
     constraints: [],
     exclude: [],
     report: [],
@@ -108,6 +110,10 @@ export function parseArgs(argv: string[]): CliOptions {
     }
     if (argument === '--no-hooks') {
       options.installHooks = false;
+      continue;
+    }
+    if (argument === '--no-ci') {
+      options.noCi = true;
       continue;
     }
     if (argument === '--adopt') {
@@ -210,6 +216,7 @@ export function parseArgs(argv: string[]): CliOptions {
     }
     checkAllowed(options.adopt, '--adopt', ['init', 'add']);
     checkAllowed(!options.installHooks, '--no-hooks', ['init', 'add']);
+    checkAllowed(options.noCi, '--no-ci', ['plan', 'init', 'add']);
     checkAllowed(options.paths.length > 0, '--path', ['resolve']);
     checkAllowed(options.selftest, '--selftest', ['upgrade', 'add', 'retire']);
     if (options.selftest && !options.apply) {
@@ -228,5 +235,6 @@ export function selectionFromOptions(options: CliOptions): SelectionOptions {
     ...(options.report.length > 0 ? { report: options.report } : {}),
     ...(options.ratchet.length > 0 ? { ratchet: options.ratchet } : {}),
     ...(options.preset === undefined ? {} : { preset: options.preset }),
+    ...(options.noCi ? { noCi: true } : {}),
   };
 }
