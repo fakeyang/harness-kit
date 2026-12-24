@@ -1,5 +1,9 @@
 # Constraint Lifecycle
 
+## Platform scope
+
+harness-kit is currently verified on Linux and macOS (CI runs on `ubuntu-latest`). Native Windows (PowerShell/cmd) is not supported yet: generated commands prefix with `pnpm`/`npx` `.cmd` shims and POSIX executable-bit checks on `managed` hooks/wrappers are not yet adapted for Windows. On Windows, use **WSL2** (clone both the harness-kit checkout and the target project into the WSL filesystem such as `~/code/...` rather than `/mnt/c/...`, install Node >=22.18/git/pnpm/npm inside WSL, and run the CLI, agent session, `baseline --apply`, and git hooks inside WSL, see [README](../README.md#windows-users-use-wsl2)). Capture ratchet baselines in the same Linux/WSL environment as CI to avoid cross-OS fingerprint differences.
+
 ## Design
 
 Start from a failure mode, not from a tool list. A useful constraint names:
