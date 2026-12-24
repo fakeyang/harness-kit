@@ -73,7 +73,18 @@ npm install -g .
 
 对本地目录执行 `npm install -g .` 时，npm 只会把源码目录软链到全局 `node_modules`，**不会执行 `prepack`**；如果事先没有 `dist/cli/main.js`，npm 连全局 `bin` 链接都不会生成。因此必须像上面一样先 `pnpm run build` 再全局安装，安装后也要保留源码目录不要移动或删除，并确认 npm 全局 bin 目录在 `PATH` 中。
 
-等发布到 npm 后，即可改用 `npm install -g harness-kit`（全局）或 `pnpm add -D harness-kit`（项目局部 `pnpm exec harness-kit`）。
+等发布到 npm 后，即可改用 `npm install -g harness-kit`（全局）或 `pnpm add -D harness-kit`（项目局部 `pnpm exec harness-kit`）。在只想查看配置的仓库根目录不要运行 `init`，用只读的 `plan`。
+
+### Windows 用户：推荐使用 WSL2
+
+harness-kit 目前在 Linux 和 macOS 上验证（CI 跑在 `ubuntu-latest`），**暂不支持原生 Windows**（直接启动 `pnpm`/`npx` 的 `.cmd` shim、以及 POSIX 可执行位检查尚未适配）。在 Windows 上推荐使用 **WSL2** 方式：
+
+1. 在管理员 PowerShell 里执行 `wsl --install` 安装一个 WSL2 发行版（例如 Ubuntu），按提示重启。
+2. 进入 WSL 终端，在其中安装 Node.js >=22.18、`git` 和 `pnpm`（或使用 `npm`）。
+3. 把 harness-kit 源码仓库和你的目标项目都克隆到 **WSL 文件系统**里（例如 `~/code/harness-kit` 和 `~/code/my-app`），**不要放在 `/mnt/c/...`**——`/mnt/c` 跨文件系统速度慢，且权限位语义混杂。
+4. 在 WSL 终端里按上面步骤安装 CLI（源码目录里先 `pnpm install && pnpm run build` 再 `npm install -g .`），并在 WSL 里执行所有 `harness-kit` 命令（`plan`、`init`、`add`、`baseline`、`selftest`、`audit`、`upgrade`、`resolve`）。如果使用 AI 编码 Agent，也请让该 Agent 会话运行在 WSL 内，确保它执行的命令和 git hook 都处于同一个 Linux 环境。
+
+ratchet 基线（`baseline --apply`）请在与 CI 相同的 Linux/WSL 环境里捕获，避免违规指纹跨操作系统漂移。等包发布到 npm 后，WSL 内也可以把源码安装替换为 `npm install -g harness-kit`。
 
 ## 开发
 

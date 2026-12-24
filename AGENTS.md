@@ -118,6 +118,7 @@ When changing templates, constraints, hooks/CI rendering, or `requiredPackages`:
 
 ## Supported scope limits
 
+- Host OS scope: verified on Linux and macOS (CI runs on `ubuntu-latest`); native Windows is not supported yet (`.cmd` spawning of `pnpm`/`npx` and POSIX executable-bit checks are unadapted). On Windows recommend WSL2 (project cloned in the WSL filesystem, CLI/agent/baseline capture run inside WSL). Document native Windows as unsupported in README/SKILL changes unless Windows support is actually implemented and tested.
 - TypeScript adapter supports `pnpm` and `npm` only; `yarn`/`bun` intentionally fail with `unsupported-package-manager`.
 - Python projects are detected but fail with `python-not-implemented`; there is no Python adapter yet.
 - `ConstraintMode` supports `enforce` (default), `report`, and `ratchet` (selected via `--report`/`--ratchet` on `plan`/`init`/`add`; switched via `upgrade --report`/`--enforce`/`--ratchet`). Mode switches decide atomically per connected component of constraints sharing affected stage files: clean `managed` files are rewritten, modified ones get `.new` sidecars with manifest `mode` unchanged and `pendingMode` recorded (`pendingMode` allows `enforce`/`report`/`ratchet` with non-empty `stages`), and `resolve` promotes `pendingMode` to `mode` only once all stage files on disk wire the mode's expected command (via `expectedWiringText`). `audit` emits a `report-mode` warning while constraints with `stages.length > 0` stay in `report`.

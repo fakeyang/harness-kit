@@ -19,6 +19,8 @@ Locate the CLI in this order and use one resolved command form consistently for 
 
 The CLI runs on Node and the first adapter targets TypeScript/Node projects.
 
+Host platform scope: harness-kit is currently verified on Linux and macOS (CI runs on `ubuntu-latest`); **native Windows is not supported yet**. For a user on Windows, recommend **WSL2** instead of running in PowerShell/cmd: inside a WSL2 distro (for example Ubuntu), with Node >=22.18, git, and pnpm/npm installed inside WSL, clone both the harness-kit checkout (until published to npm) and the target project into the WSL filesystem (for example `~/code/...`, not `/mnt/c/...`), install the CLI there, and run all `harness-kit` commands, the agent session itself, `selftest`, `baseline --apply`, and git hooks inside WSL. Do not run `init`/`add`/`baseline` on native Windows or claim native Windows is verified: `.cmd` spawning and POSIX executable-bit checks are not yet adapted. Capture ratchet baselines in the same Linux/WSL environment as CI.
+
 Always use `--json` when you need to inspect structured results:
 
 ```sh

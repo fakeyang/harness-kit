@@ -75,6 +75,17 @@ For a local directory, `npm install -g .` symlinks the checkout into global `nod
 
 After npm publication, `npm install -g harness-kit` (global) or `pnpm add -D harness-kit` (project-local `pnpm exec harness-kit`) can be used instead. Do not run `init` at a repository root you only wanted to inspect; `plan` is read-only.
 
+### Windows users: use WSL2
+
+harness-kit is currently verified on Linux and macOS (CI runs on `ubuntu-latest`), and **native Windows is not supported yet** (direct `.cmd` spawning for `pnpm`/`npx` and POSIX executable-bit checks are not yet adapted). The recommended way to use harness-kit on Windows is inside **WSL2**:
+
+1. Install a WSL2 distribution such as Ubuntu (`wsl --install` in an elevated PowerShell, then restart if prompted).
+2. Inside the WSL terminal, install Node.js >=22.18, `git`, and `pnpm` (or use `npm`).
+3. Clone both the harness-kit checkout and your target project into the **WSL filesystem** (for example `~/code/harness-kit` and `~/code/my-app`), **not** under `/mnt/c/...` — `/mnt/c` is slower and mixes Windows filesystem permission semantics.
+4. Run the CLI installation steps above (`pnpm install && pnpm run build` then `npm install -g .` from the checkout) inside the WSL terminal, and run all `harness-kit` commands (`plan`, `init`, `add`, `baseline`, `selftest`, `audit`, `upgrade`, `resolve`) from inside WSL. If you use an AI coding agent, run that agent's session inside WSL as well so its commands and git hooks execute in the same Linux environment.
+
+Capture ratchet baselines (`baseline --apply`) in the same Linux/WSL environment as CI so violation fingerprints do not drift between operating systems. Once the package is published to npm, you can replace the checkout install step with `npm install -g harness-kit` inside WSL.
+
 ## Development
 
 ```sh
