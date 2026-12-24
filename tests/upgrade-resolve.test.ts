@@ -739,6 +739,49 @@ test('audit during pending report mode reports file-modified and merge-pending w
   );
 });
 
+test('resolve recomputes preset when pendingMode promotes minimal to report', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root);
+  assert.equal(readManifest(root).preset, 'minimal');
+
+  const hookPath = join(root, '.githooks', 'pre-commit');
+  const ciPath = join(root, '.github', 'workflows', 'ci.yml');
+  writeFileSync(hookPath, `${readFileSync(hookPath, 'utf8')}\nexport LOCAL_FLAG=1\n`);
+  applyUpgrade(planUpgrade(root, { report: ['ts/lint'] }));
+  assert.equal(readManifest(root).preset, 'minimal');
+  assert.equal(existsSync(`${hookPath}.new`), true);
+
+  writeFileSync(hookPath, `${readFileSync(`${hookPath}.new`, 'utf8')}\nexport LOCAL_FLAG=1\n`);
+  writeFileSync(ciPath, readFileSync(`${ciPath}.new`, 'utf8'));
+  const plan = planResolve(root);
+  assert.equal(plan.manifest.preset, 'custom');
+  applyResolve(plan);
+
+  assert.equal(readManifest(root).preset, 'custom');
+  assert.equal(readManifest(root).constraints.find((c) => c.id === 'ts/lint')?.mode, 'report');
+});
+
+test('resolve recomputes preset when pendingMode promotes report back to enforce', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { report: ['ts/lint'] });
+  assert.equal(readManifest(root).preset, 'custom');
+
+  const hookPath = join(root, '.githooks', 'pre-commit');
+  const ciPath = join(root, '.github', 'workflows', 'ci.yml');
+  writeFileSync(hookPath, `${readFileSync(hookPath, 'utf8')}\nexport LOCAL_FLAG=1\n`);
+  applyUpgrade(planUpgrade(root, { enforce: ['ts/lint'] }));
+  assert.equal(readManifest(root).preset, 'custom');
+  assert.equal(existsSync(`${hookPath}.new`), true);
+
+  writeFileSync(hookPath, `${readFileSync(`${hookPath}.new`, 'utf8')}\nexport LOCAL_FLAG=1\n`);
+  writeFileSync(ciPath, readFileSync(`${ciPath}.new`, 'utf8'));
+  applyResolve(planResolve(root));
+
+  assert.equal(readManifest(root).preset, 'minimal');
+  assert.equal(readManifest(root).constraints.find((c) => c.id === 'ts/lint')?.mode, 'enforce');
+  assert.equal(auditProject(root).summary.errors, 0);
+});
+
 test('partial cross-stage sidecar resolution defers promotion until all stages wire new mode', (t) => {
   const root = makeTypeScriptProject(t);
   initializeProject(root, { constraints: ['ts/lint'], report: ['ts/lint'] });

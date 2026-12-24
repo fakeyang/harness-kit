@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import {
   appendFileSync,
   chmodSync,
@@ -1121,4 +1122,71 @@ test('audit ratchet-wrapper-missing message distinguishes tracked from untracked
     (f) => f.code === 'ratchet-wrapper-missing',
   );
   assert.match(untrackedFinding?.message ?? '', /Run harness-kit upgrade --apply \(or add\)/);
+});
+
+function runBaselineCli(root: string, extraArgs: string[] = []) {
+  const result = spawnSync(
+    process.execPath,
+    [
+      join(PROJECT_ROOT, 'src', 'cli', 'main.ts'),
+      'baseline',
+      '--root',
+      root,
+      '--json',
+      ...extraArgs,
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(result.error, undefined);
+  assert.equal(result.signal, null);
+  return result;
+}
+
+test('baseline --apply exits non-zero on post-apply audit errors but zero on warnings or dry run', (t) => {
+  const root = makeOfflineToolProject(t);
+  writeFileSync(join(root, 'src', 'a.ts'), 'debugger;\n');
+  initializeProject(root, {
+    constraints: ['ts/lint'],
+    ratchet: ['ts/lint'],
+    installHooks: false,
+  });
+
+  const dryRun = runBaselineCli(root);
+  assert.equal(dryRun.status, 0, dryRun.stderr);
+
+  const initialApply = runBaselineCli(root, ['--apply']);
+  assert.equal(initialApply.status, 0, initialApply.stderr || initialApply.stdout);
+  const initialJson = JSON.parse(initialApply.stdout) as {
+    applied: { audit: { summary: { errors: number } } };
+  };
+  assert.equal(initialJson.applied.audit.summary.errors, 0);
+
+  writeFileSync(join(root, '.githooks', 'pre-commit'), '#!/bin/sh\nexit 0\n');
+  assert.ok(auditProject(root).summary.errors > 0);
+
+  const brokenDryRun = runBaselineCli(root);
+  assert.equal(brokenDryRun.status, 0, brokenDryRun.stderr);
+
+  const brokenApply = runBaselineCli(root, ['--apply']);
+  assert.equal(brokenApply.status, 1, brokenApply.stderr || brokenApply.stdout);
+  const brokenJson = JSON.parse(brokenApply.stdout) as {
+    applied: { audit: { summary: { errors: number } } };
+  };
+  assert.ok(brokenJson.applied.audit.summary.errors > 0);
+
+  const warnRoot = makeOfflineToolProject(t);
+  writeFileSync(join(warnRoot, 'src', 'a.ts'), 'debugger;\n');
+  initializeProject(warnRoot, {
+    constraints: ['ts/lint', 'ts/format'],
+    ratchet: ['ts/lint'],
+    report: ['ts/format'],
+    installHooks: false,
+  });
+  const warnApply = runBaselineCli(warnRoot, ['--apply']);
+  assert.equal(warnApply.status, 0, warnApply.stderr || warnApply.stdout);
+  const warnJson = JSON.parse(warnApply.stdout) as {
+    applied: { audit: { summary: { errors: number; warnings: number } } };
+  };
+  assert.equal(warnJson.applied.audit.summary.errors, 0);
+  assert.ok(warnJson.applied.audit.summary.warnings > 0);
 });

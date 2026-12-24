@@ -13,7 +13,7 @@ import {
 import { detectProject } from '../core/project.ts';
 import { TOOL_VERSION } from '../core/types.ts';
 import type { ManifestFile, PlannedChange, ProjectManifest } from '../core/types.ts';
-import { adapterFor } from './adapters.ts';
+import { adapterFor, computePreset } from './adapters.ts';
 import { stageFile } from '../core/stages.ts';
 import { hasActiveWiring } from './wiring.ts';
 
@@ -45,11 +45,13 @@ export function planResolve(root: string, options: ResolveOptions = {}): Resolve
   const { manifest, sha256: expectedManifestHash } = readManifestSnapshot(root);
   const facts = detectProject(root);
   const packageManager = manifest.project.packageManager ?? facts.packageManager ?? 'npm';
-  const adapter = adapterFor({
+  const compatibleFacts = {
     ...facts,
     stack: manifest.project.stack,
     packageManager,
-  });
+  };
+  const adapter = adapterFor(compatibleFacts);
+  const catalogConstraints = adapter.catalogConstraints(compatibleFacts);
 
   const manifestByPath = new Map(manifest.files.map((file) => [file.path, file]));
   const requested = options.paths === undefined ? undefined : new Set(options.paths);
@@ -183,6 +185,7 @@ export function planResolve(root: string, options: ResolveOptions = {}): Resolve
   const nextManifest: ProjectManifest = {
     ...manifest,
     generator: { ...manifest.generator, version: TOOL_VERSION },
+    preset: computePreset(adapter.presets, catalogConstraints, updatedConstraints),
     constraints: updatedConstraints,
     files: updatedFiles,
   };
