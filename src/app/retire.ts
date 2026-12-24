@@ -322,11 +322,15 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
       continue;
     }
 
+    const sidecarNote = fileExists(root, `${file.path}.new`)
+      ? `; note ${file.path}.new also remains on disk untracked (audit and resolve no longer track it; merge or delete it manually)`
+      : '';
+
     if (!fileExists(root, file.path)) {
       notices.push({
         kind: 'missing-file',
         path: file.path,
-        message: `${file.path} is already absent on disk; removed it from manifest tracking.`,
+        message: `${file.path} is already absent on disk; removed it from manifest tracking${sidecarNote}.`,
       });
       continue;
     }
@@ -339,7 +343,7 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
       notices.push({
         kind: 'left-in-place',
         path: file.path,
-        message: `${file.path} uses missing template ${file.templateId}; left byte-for-byte unchanged on disk and removed from manifest tracking so no unverifiable content is deleted.`,
+        message: `${file.path} uses missing template ${file.templateId}; left byte-for-byte unchanged on disk and removed from manifest tracking so no unverifiable content is deleted${sidecarNote}.`,
       });
       continue;
     }
@@ -378,7 +382,7 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
     notices.push({
       kind: 'left-in-place',
       path: file.path,
-      message: `${file.path} was left on disk (${reason}) and removed from manifest tracking. Delete it manually if it is no longer needed${fileExists(root, `${file.path}.new`) ? `; note ${file.path}.new also remains` : ''}.`,
+      message: `${file.path} was left on disk (${reason}) and removed from manifest tracking. Delete it manually if it is no longer needed${sidecarNote}.`,
     });
   }
 
