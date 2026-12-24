@@ -9,6 +9,7 @@ import { auditProject } from '../src/app/audit.ts';
 import { detectProject } from '../src/core/project.ts';
 import { readManifest } from '../src/core/manifest.ts';
 import { executableCommand } from '../src/adapters/typescript/templates.ts';
+import { typescriptAdapter } from '../src/adapters/typescript/adapter.ts';
 import { makeTypeScriptProject } from './helpers.ts';
 import type { PackageManagerName } from '../src/core/types.ts';
 
@@ -182,4 +183,23 @@ test('yarn and bun support ratchet mode wiring through the baseline wrapper', (t
       `unexpected audit errors for ${pm}: ${JSON.stringify(audit.findings)}`,
     );
   }
+});
+
+test('generated oxlint and prettier configs ignore Yarn .yarn artifacts', () => {
+  const oxlintTemplate = typescriptAdapter.template('ts/oxlint');
+  const prettierIgnoreTemplate = typescriptAdapter.template('ts/prettier-ignore');
+  assert.ok(oxlintTemplate);
+  assert.ok(prettierIgnoreTemplate);
+
+  const oxlint = JSON.parse(
+    oxlintTemplate.render({ projectName: 'x', packageManager: 'yarn' }),
+  ) as {
+    ignorePatterns: string[];
+  };
+  assert.equal(oxlint.ignorePatterns.includes('**/.yarn/**'), true);
+
+  const ignoreLines = prettierIgnoreTemplate
+    .render({ projectName: 'x', packageManager: 'yarn' })
+    .split('\n');
+  assert.equal(ignoreLines.includes('.yarn'), true);
 });

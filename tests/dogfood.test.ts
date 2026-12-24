@@ -68,16 +68,16 @@ const TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
     sha256: '652922e27a8ba7f9a2b5b61334cb4e566470e19a684134bd43eae65825fa53f2',
   },
   'ts/oxlint': {
-    version: 1,
-    sha256: '6cbbcb667cd3b77f6cff8bcf7919365aa32cdc1cb0b38a5072f77811e7845ac4',
+    version: 2,
+    sha256: 'a29c8365932fb8790c3aaebacaff63d5a15abed31180386e61979ead0a1098ee',
   },
   'ts/prettier': {
     version: 1,
     sha256: 'b845544b1204cef790a0142147b9afb69ca29f616e4787c15dca8632b432d3fa',
   },
   'ts/prettier-ignore': {
-    version: 2,
-    sha256: '903dce030995296a73b6c9499d5435d7dc67aaf09b3b5d285913e5804b70659b',
+    version: 3,
+    sha256: 'ff5f277f1d733bc0ed5a7d14e0d99fb33558e298a5a766ec5a774bb777f43204',
   },
   'ts/tsconfig': {
     version: 1,
@@ -99,17 +99,17 @@ const TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
     version: 1,
     sha256: '621453c6962b10f91eb1744653269d583ea7496d94dbfd3025771af1d3194ee2',
   },
-  'ts/no-unknown-cast-bad': {
-    version: 1,
-    sha256: 'f410542dd2e6bbd34e022359ba807ea9e32e0e21cedd6745262cf78d8bb81722',
+  'ts/no-unknown-cast': {
+    version: 2,
+    sha256: 'b6bbe64676e3b1bf0e3390021251a07ca4284308aac883dab677e9592a16b62e',
   },
   'ts/no-unknown-cast-good': {
-    version: 1,
-    sha256: 'fedcb66e8d56cbf465b508dd3433e5366ddf4ba3f67e7f84ef0cfbbe8d99b552',
+    version: 2,
+    sha256: '8118b986a16e43d1baccd7fff2f6798e70014359f9f8bed441e44bf23b815537',
   },
-  'ts/no-unknown-cast': {
-    version: 1,
-    sha256: '0b29a7ccd226ddc4a64b33eb272a5f002477657747898657259aa6cb5c1e052d',
+  'ts/no-unknown-cast-bad': {
+    version: 2,
+    sha256: 'dc203c60441c4ad28c128bc4f92621766bec14c641905e5cb3052ad735719ce3',
   },
   'ts/lint-fixture-good': {
     version: 1,
@@ -201,6 +201,191 @@ const TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
   },
 };
 
+const YARN_BUN_CONTEXT_NAMES = ['yarn-enforce', 'yarn1-enforce', 'bun-enforce'] as const;
+
+const YARN_BUN_TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
+  'ts/ratchet-wrapper': {
+    version: 2,
+    sha256: '3c04b53489ea8dcedb5f25ccff5ba70e0ce3b03015286e139eb407b4f6fc74fe',
+  },
+  'repo/agents-md': {
+    version: 1,
+    sha256: '3a658b51e53c26dc8b593583369d33d0b021addfcee770d444d9586566e83949',
+  },
+  'repo/pr-template': {
+    version: 1,
+    sha256: '9226a131fe5e14ae33e9abc7cd268c59e256ecd244702a1e7b0573c22568f6d7',
+  },
+  'repo/pr-ai-declaration': {
+    version: 1,
+    sha256: '0d38e50daf82a61e0a50fcf2fee1cb78dcd15e00f25fa2908ffee1e8488f00aa',
+  },
+  'repo/issue-template-bug': {
+    version: 1,
+    sha256: 'c3c2af3d6740c962983e4c17e4ab23ce8a7ee0ba7d537aa323c22b3357ac35c3',
+  },
+  'repo/issue-template-feature': {
+    version: 1,
+    sha256: 'b498b02c7a9cda7427aaaa2d925667a3091e1adf771c221716b1eea655077757',
+  },
+  'repo/issue-template-config': {
+    version: 1,
+    sha256: 'b9141258fdb29b752e9c0ed56cf16f70535de240ff03a417c38c230a46fd78ee',
+  },
+  'repo/dependabot': {
+    version: 1,
+    sha256: '3be0f41e1cf10d49bb75c0b85a73117462643f5598ab6e37a4d7e0f25cf6cd81',
+  },
+  'repo/github-agents-md': {
+    version: 1,
+    sha256: 'eb061eb3d944d3f00612fda74e9852ad63a666e27f38a7e1bccf4b0db943c48f',
+  },
+  'repo/check-agents-md': {
+    version: 1,
+    sha256: 'b4ef81c4b788e418d93ef81cd0430f35006161a1e86a55889a9c5e0f0bd6cf24',
+  },
+  'repo/agents-md-good': {
+    version: 1,
+    sha256: 'acf358e14df2a8dfccbb8ace30d2b6a282b42c8f7d32ff1208440c3866e7afe7',
+  },
+  'repo/agents-md-bad': {
+    version: 1,
+    sha256: '80b7ae43b241348af9508f9e00df7b13e9ed2dcac0ad4f2c4fb599f37baeb437',
+  },
+  'ts/oxlint': {
+    version: 2,
+    sha256: '5a9a7ff5af607667b20447ed73684b64bb3e376d7201ed69399ce1c7083a2405',
+  },
+  'ts/prettier': {
+    version: 1,
+    sha256: '95371e5976a364e06f06a35283706e10bee0c76660e403f5c2beda66a263ea12',
+  },
+  'ts/prettier-ignore': {
+    version: 3,
+    sha256: 'c67ecdc405b1242fc8c6849bc2f6d39207f74cf937167b84c111d8395e80347f',
+  },
+  'ts/tsconfig': {
+    version: 1,
+    sha256: '5956c0773098680ac48d5feda54cd25481df1c7e828f5bc0cb9b305a1644d293',
+  },
+  'ts/vitest': {
+    version: 1,
+    sha256: '591f209fc57327db7b824768900c41505c3cfab9fb99008377ac2f5ba5a0c947',
+  },
+  'ts/no-empty-catch': {
+    version: 1,
+    sha256: '0615a822b18fd8d005c5a03ba573bd9025b1be7b32e3a6a1a664d8f68973addf',
+  },
+  'ts/no-empty-catch-good': {
+    version: 1,
+    sha256: '81d34626fffefc9a25de501785f1c2e25aeb955c5a0f8a167dc8f73912421f42',
+  },
+  'ts/no-empty-catch-bad': {
+    version: 1,
+    sha256: 'ace202ff7d054d42445a284776f41db20fcb84079e7f7b9526cb7d68d7512936',
+  },
+  'ts/no-unknown-cast': {
+    version: 2,
+    sha256: 'd959706608f695d7da1c6337d028d0b63cb65efa3fc23fac3add06840466b53f',
+  },
+  'ts/no-unknown-cast-good': {
+    version: 2,
+    sha256: 'd6b54ccbe5cc14edc1c95680aba073cc25767dceefe4324deed4bb4eec54079d',
+  },
+  'ts/no-unknown-cast-bad': {
+    version: 2,
+    sha256: 'd2852254b9d79b89286074b7012a9fab4479d138eb45f5b4feecf1aa9228e406',
+  },
+  'ts/lint-fixture-good': {
+    version: 1,
+    sha256: 'aec8c062bcd2f921c09208ae15664f3b304ac644ff67c7f8475228ab1c064fed',
+  },
+  'ts/lint-fixture-bad': {
+    version: 1,
+    sha256: '7ba87c902237fdbf5159a70fde27e80ea29ef939366f037c886cc0a01f4b4d38',
+  },
+  'ts/format-fixture-good': {
+    version: 1,
+    sha256: 'cc4df1b4d5ed6ce2e65328a2fc601363335696806d82910584e71f0a282c96aa',
+  },
+  'ts/format-fixture-bad': {
+    version: 1,
+    sha256: 'b902c8522e1f64b6bd6041e1838e62d6348181adb38b2b589a9b292e4c6cc408',
+  },
+  'ts/format-fixture-ignore': {
+    version: 1,
+    sha256: '1dcffebdd1ed280bb56fe2287cb22e2acdb5f0aa8b11dcb4537d7a778e7eac87',
+  },
+  'ts/typecheck-fixture-good': {
+    version: 1,
+    sha256: '612ea38f0bd9f3afb58344babf15d5e4849d0632041d94a1955c0cf95d5436ac',
+  },
+  'ts/typecheck-fixture-bad': {
+    version: 1,
+    sha256: '36885449114880ec95b7b8eac64aa08a7cb1a01f4ca27db9c7de4d973da478c9',
+  },
+  'ts/typecheck-fixture-config-good': {
+    version: 1,
+    sha256: 'a202d950182a6a20e15b9c47257d4b6d4cccbc2df704a59df4d084a4ef486e88',
+  },
+  'ts/typecheck-fixture-config-bad': {
+    version: 1,
+    sha256: '655d41c39b0caa4c88c989a5ea5b78ea416b74552be6dd9bb4fb160615dc5961',
+  },
+  'ts/test-fixture-good': {
+    version: 1,
+    sha256: '6b0561b0ae8366369585b39d3b021452235e5e70bd93c4dc7fb467d080ac7b76',
+  },
+  'ts/test-fixture-bad': {
+    version: 1,
+    sha256: '2520b22449b967057daa3827f1fbb28c3cace2ddacad6f100f0efc887d54c0ff',
+  },
+  'ts/test-fixture-config-good': {
+    version: 3,
+    sha256: '36c126bdbf9702434f8a3fb23cfb8075aa65c5bec9ba471d0856d049db776fc2',
+  },
+  'ts/test-fixture-config-bad': {
+    version: 3,
+    sha256: 'fc3c9939f2a3231d901429eeecf135d2ddb0d5e549847d1afc606ee99c0e6ed6',
+  },
+  'ts/coverage-fixture-good': {
+    version: 1,
+    sha256: '50c4adb837a8b2537320feca5f6c50b68db12b9ba8486fbd4805c1201b2cda7f',
+  },
+  'ts/coverage-fixture-good-test': {
+    version: 1,
+    sha256: 'b980a3550d0cd3ea292d7d86c59437905d6ac15dfcb18c14aac017c1a5f86da0',
+  },
+  'ts/coverage-fixture-bad': {
+    version: 1,
+    sha256: '46834f9d09a21ca9cdd5464aba575d145acfc6aa1670b94ef60765c06bb81987',
+  },
+  'ts/coverage-fixture-bad-test': {
+    version: 1,
+    sha256: '57b2025a485c6f866543dff85454c5c3febbfd33c539a8514525567f589bd02a',
+  },
+  'ts/coverage-fixture-config-good': {
+    version: 4,
+    sha256: '0a57b820eab657a44abe78f98cff63adb167fa2041d7bcaa4e99914df1f4b016',
+  },
+  'ts/coverage-fixture-config-bad': {
+    version: 4,
+    sha256: '347f05375100cc9a5808ba5051d0a83f1f25b27aad2dcb1d9bdf512ff041d61b',
+  },
+  'ts/pre-commit': {
+    version: 3,
+    sha256: '0fab9d66e3c377310f0c0439ce99e069cff964dc2138b90c178552cb85377f6e',
+  },
+  'ts/pre-push': {
+    version: 4,
+    sha256: '06d03365cb25a556243daa3124ce021b2b0939248ea7cf839c5443ffda3004ba',
+  },
+  'ts/ci': {
+    version: 5,
+    sha256: '091c7e920406471fb9e576fc482385851bdda7e2044444d49b776b56de6e6142',
+  },
+};
+
 function makeFacts(packageManager: PackageManagerName): ProjectFacts {
   return {
     root: '/virtual/dogfood',
@@ -215,20 +400,40 @@ function makeFacts(packageManager: PackageManagerName): ProjectFacts {
   };
 }
 
+interface ContextSpec {
+  packageManager: PackageManagerName;
+  projectName: string;
+  selection: SelectionOptions;
+  packageManagerSpec?: string;
+  baselinePath?: string;
+}
+
+function renderContexts(specs: ContextSpec[]): RenderContext[] {
+  const contexts: RenderContext[] = [];
+  for (const spec of specs) {
+    const plan = typescriptAdapter.buildPlan(makeFacts(spec.packageManager), spec.selection);
+    contexts.push({
+      projectName: spec.projectName,
+      packageManager: spec.packageManager,
+      ...(spec.packageManagerSpec === undefined
+        ? {}
+        : { packageManagerSpec: spec.packageManagerSpec }),
+      constraints: plan.constraints.map(manifestConstraint),
+      ...(spec.baselinePath === undefined ? {} : { baselinePath: spec.baselinePath }),
+    });
+  }
+  return contexts;
+}
+
 function buildRepresentativeCases(): {
   contexts: RenderContext[];
+  yarnBunContexts: RenderContext[];
   seededTemplateIds: Set<string>;
 } {
   const allIds = typescriptAdapter
     .catalogConstraints(makeFacts('pnpm'))
     .map((constraint) => constraint.id);
-  const specs: Array<{
-    packageManager: PackageManagerName;
-    projectName: string;
-    selection: SelectionOptions;
-    packageManagerSpec?: string;
-    baselinePath?: string;
-  }> = [
+  const specs: ContextSpec[] = [
     {
       packageManager: 'pnpm',
       projectName: 'dogfood',
@@ -248,25 +453,37 @@ function buildRepresentativeCases(): {
       baselinePath: '.harness/ratchet-baseline.json',
     },
   ];
+  const yarnBunSpecs: ContextSpec[] = [
+    {
+      packageManager: 'yarn',
+      projectName: 'dogfood-yarn',
+      selection: { constraints: allIds },
+      packageManagerSpec: 'yarn@4.19.0',
+    },
+    {
+      packageManager: 'yarn',
+      projectName: 'dogfood-yarn1',
+      selection: { constraints: allIds },
+      packageManagerSpec: 'yarn@1.22.22',
+    },
+    {
+      packageManager: 'bun',
+      projectName: 'dogfood-bun',
+      selection: { constraints: allIds },
+      packageManagerSpec: 'bun@1.5.0',
+    },
+  ];
 
-  const contexts: RenderContext[] = [];
+  const contexts = renderContexts(specs);
+  const yarnBunContexts = renderContexts(yarnBunSpecs);
   const ownershipByTemplate = new Map<string, Set<string>>();
-  for (const spec of specs) {
+  for (const spec of [...specs, ...yarnBunSpecs]) {
     const plan = typescriptAdapter.buildPlan(makeFacts(spec.packageManager), spec.selection);
     for (const file of plan.files) {
       const set = ownershipByTemplate.get(file.templateId) ?? new Set<string>();
       set.add(file.ownership);
       ownershipByTemplate.set(file.templateId, set);
     }
-    contexts.push({
-      projectName: spec.projectName,
-      packageManager: spec.packageManager,
-      ...(spec.packageManagerSpec === undefined
-        ? {}
-        : { packageManagerSpec: spec.packageManagerSpec }),
-      constraints: plan.constraints.map(manifestConstraint),
-      ...(spec.baselinePath === undefined ? {} : { baselinePath: spec.baselinePath }),
-    });
   }
 
   const seededTemplateIds = new Set<string>();
@@ -274,8 +491,9 @@ function buildRepresentativeCases(): {
     if ([...owners].every((owner) => owner === 'seeded')) seededTemplateIds.add(templateId);
   }
   assert.equal(contexts.length, CONTEXT_NAMES.length);
+  assert.equal(yarnBunContexts.length, YARN_BUN_CONTEXT_NAMES.length);
   assert.ok(seededTemplateIds.size > 0);
-  return { contexts, seededTemplateIds };
+  return { contexts, yarnBunContexts, seededTemplateIds };
 }
 
 function combinedRenderHash(template: TemplateDefinition, contexts: RenderContext[]): string {
@@ -287,14 +505,18 @@ function combinedRenderHash(template: TemplateDefinition, contexts: RenderContex
   return sha256(joined);
 }
 
-test('template render pins catch output changes without a version bump', () => {
-  const { contexts, seededTemplateIds } = buildRepresentativeCases();
+function assertPinGroup(
+  groupName: string,
+  pins: Record<string, { version: number; sha256: string }>,
+  contexts: RenderContext[],
+  seededTemplateIds: Set<string>,
+): void {
   const templates = typescriptAdapter.templates;
-  assert.deepEqual(Object.keys(TEMPLATE_PINS).sort(), templates.map((t) => t.id).sort());
+  assert.deepEqual(Object.keys(pins).sort(), templates.map((t) => t.id).sort());
 
   for (const template of templates) {
-    const pin = TEMPLATE_PINS[template.id];
-    assert.ok(pin, `missing TEMPLATE_PINS entry for ${template.id}`);
+    const pin = pins[template.id];
+    assert.ok(pin, `missing ${groupName} entry for ${template.id}`);
     assert.ok(
       template.version >= pin.version,
       `${template.id}: version decreased from ${pin.version} to ${template.version}`,
@@ -303,15 +525,49 @@ test('template render pins catch output changes without a version bump', () => {
     if (!seededTemplateIds.has(template.id) && hash !== pin.sha256) {
       assert.ok(
         template.version > pin.version,
-        `${template.id}: rendered output changed without bumping template.version (${pin.version}); bump version in templates.ts and update TEMPLATE_PINS, then document in docs/upgrade.md`,
+        `${template.id} (${groupName}): rendered output changed without bumping template.version (${pin.version}); bump version in templates.ts and update pins, then document in docs/upgrade.md`,
       );
     }
     assert.equal(
       hash,
       pin.sha256,
-      `${template.id}: rendered output differs from TEMPLATE_PINS (contexts: ${CONTEXT_NAMES.join(', ')}); if intentional, bump version when required and update TEMPLATE_PINS`,
+      `${template.id} (${groupName}): rendered output differs from pin; if intentional, bump version when required and update pins`,
     );
   }
+}
+
+test('template render pins catch output changes without a version bump', () => {
+  const { contexts, yarnBunContexts, seededTemplateIds } = buildRepresentativeCases();
+  assertPinGroup('TEMPLATE_PINS', TEMPLATE_PINS, contexts, seededTemplateIds);
+  assertPinGroup(
+    'YARN_BUN_TEMPLATE_PINS',
+    YARN_BUN_TEMPLATE_PINS,
+    yarnBunContexts,
+    seededTemplateIds,
+  );
+});
+
+test('assertPinGroup rejects unbumped non-seeded changes and missing keys', () => {
+  const { contexts, yarnBunContexts, seededTemplateIds } = buildRepresentativeCases();
+  const staleCi = {
+    ...TEMPLATE_PINS,
+    'ts/ci': { version: TEMPLATE_PINS['ts/ci']!.version, sha256: '0'.repeat(64) },
+  };
+  assert.throws(
+    () => assertPinGroup('test', staleCi, contexts, seededTemplateIds),
+    /without bumping template\.version/,
+  );
+  const staleYarnCi = {
+    ...YARN_BUN_TEMPLATE_PINS,
+    'ts/ci': { version: YARN_BUN_TEMPLATE_PINS['ts/ci']!.version, sha256: '0'.repeat(64) },
+  };
+  assert.throws(
+    () => assertPinGroup('test-yarn', staleYarnCi, yarnBunContexts, seededTemplateIds),
+    /without bumping template\.version/,
+  );
+  const missing = { ...TEMPLATE_PINS };
+  delete missing['ts/oxlint'];
+  assert.throws(() => assertPinGroup('test', missing, contexts, seededTemplateIds));
 });
 
 const WHITESPACE_SCRIPT = join(PROJECT_ROOT, 'scripts', 'check-whitespace.mjs');

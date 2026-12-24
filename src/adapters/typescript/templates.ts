@@ -44,7 +44,13 @@ const OXLINT = `{
   "env": {
     "builtin": true
   },
-  "ignorePatterns": ["**/node_modules/**", "**/dist/**", "**/coverage/**", "**/.harness/**"],
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/coverage/**",
+    "**/.harness/**",
+    "**/.yarn/**"
+  ],
   "overrides": [
     {
       "files": ["src/**/*.{ts,tsx}", "scripts/**/*.{ts,tsx,mjs}", "vitest.config.ts"],
@@ -72,6 +78,7 @@ coverage
 pnpm-lock.yaml
 package-lock.json
 .harness
+.yarn
 .githooks
 `;
 
@@ -222,6 +229,14 @@ function isSourceFile(name) {
   return /\\.(?:ts|tsx|mts|cts)$/.test(name) && !name.endsWith('.d.ts');
 }
 
+function unwrapType(type) {
+  let current = type;
+  while (ts.isParenthesizedTypeNode(current)) {
+    current = current.type;
+  }
+  return current;
+}
+
 function collectFiles(root) {
   if (!existsSync(root)) {
     return [];
@@ -253,7 +268,10 @@ for (const root of roots) {
     const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
 
     function visit(node) {
-      if (ts.isAsExpression(node) && node.type.kind === ts.SyntaxKind.UnknownKeyword) {
+      if (
+        (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) &&
+        unwrapType(node.type).kind === ts.SyntaxKind.UnknownKeyword
+      ) {
         const position = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
         failures.push({
           file: relative(process.cwd(), file) || file,
@@ -290,7 +308,9 @@ export function parsePayload(input: unknown): Payload | null {
   return null;
 }
 
-export const genericValue = Promise.resolve<unknown>('done');
+const rawText: unknown = 'done';
+export const genericValue = Promise.resolve<unknown>(rawText);
+export const directStringAssertion = <string>rawText;
 `;
 
 const BAD_UNKNOWN_CAST = `interface Payload {
@@ -301,6 +321,10 @@ declare const raw: string;
 
 export const forced = raw as unknown as Payload;
 export const bareUnknown = raw as unknown;
+export const parenthesized = raw as (unknown) as Payload;
+export const doubleParenthesized = raw as ((unknown));
+export const angleBracket = <unknown>raw;
+export const parenthesizedAngle = <(unknown)>raw;
 `;
 
 const LINT_FIXTURE_GOOD = `export const value = 1;
@@ -1241,7 +1265,7 @@ export const typescriptTemplates: readonly TemplateDefinition[] = [
   },
   {
     id: 'ts/oxlint',
-    version: 1,
+    version: 2,
     description: 'Oxlint configuration',
     render: () => OXLINT,
   },
@@ -1253,7 +1277,7 @@ export const typescriptTemplates: readonly TemplateDefinition[] = [
   },
   {
     id: 'ts/prettier-ignore',
-    version: 2,
+    version: 3,
     description: 'Prettier ignore list',
     render: () => PRETTIER_IGNORE,
   },
@@ -1289,19 +1313,19 @@ export const typescriptTemplates: readonly TemplateDefinition[] = [
   },
   {
     id: 'ts/no-unknown-cast',
-    version: 1,
+    version: 2,
     description: 'Project-owned no-unknown-cast check',
     render: () => NO_UNKNOWN_CAST,
   },
   {
     id: 'ts/no-unknown-cast-good',
-    version: 1,
+    version: 2,
     description: 'Positive fixture for the no-unknown-cast check',
     render: () => GOOD_UNKNOWN_CAST,
   },
   {
     id: 'ts/no-unknown-cast-bad',
-    version: 1,
+    version: 2,
     description: 'Negative fixture for the no-unknown-cast check',
     render: () => BAD_UNKNOWN_CAST,
   },
