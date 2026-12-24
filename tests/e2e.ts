@@ -418,6 +418,67 @@ test(
 );
 
 test(
+  'ts/no-unknown-cast: real selftest, clean project checks, pre-push blocking, and report softening',
+  { timeout: 240_000 },
+  (t) => {
+    const root = makeCleanProject(t, 'no-unknown-cast', 'pnpm@12.6.0');
+    runOk(['git', 'init', '-q'], root);
+
+    const init = cliJson<{
+      requiredPackages: string[];
+    }>(['init', '--root', root, '--constraints', 'ts/no-unknown-cast,ts/lint,ts/format'], root);
+    assert.equal(readManifest(root).preset, 'custom');
+    assert.deepEqual([...init.requiredPackages].sort(), [
+      'oxlint',
+      'prettier',
+      'typescript@^6.0.3',
+    ]);
+
+    runOk(['pnpm', 'add', '-D', ...init.requiredPackages], root, 300_000);
+    assertAllSelftestsPass(root, 3);
+
+    for (const constraint of readManifest(root).constraints) {
+      const result = run(constraint.checkCommand, root, 120_000);
+      assert.equal(
+        result.exitCode,
+        0,
+        `Project check failed for ${constraint.id}: ${constraint.checkCommand.join(' ')}\n${result.stdout}\n${result.stderr}`,
+      );
+    }
+
+    const prePushPath = join(root, '.githooks', 'pre-push');
+    const prePushText = readFileSync(prePushPath, 'utf8');
+    assert.equal(prePushText.includes('node scripts/check-no-unknown-cast.mjs'), true);
+    assert.equal(prePushText.includes('oxlint'), false);
+    assert.equal(run([prePushPath], root).exitCode, 0);
+    assertCleanAudit(root);
+
+    const badPath = join(root, 'src', 'bad-cast.ts');
+    writeFileSync(badPath, "export const bad = '1' as unknown as number;\n");
+    const directBad = run(['node', 'scripts/check-no-unknown-cast.mjs'], root);
+    assert.equal(directBad.exitCode, 1);
+    assert.equal(`${directBad.stdout}\n${directBad.stderr}`.includes('as unknown cast'), true);
+    assert.equal(run([prePushPath], root).exitCode, 1);
+
+    rmSync(badPath);
+    assert.equal(run([prePushPath], root).exitCode, 0);
+
+    cliJson(['upgrade', '--root', root, '--report', 'ts/no-unknown-cast', '--apply'], root);
+    writeFileSync(badPath, "export const bad = '1' as unknown as number;\n");
+    assert.equal(run([prePushPath], root).exitCode, 0);
+    const reportAudit = cliJson<AuditReport>(['audit', '--root', root], root);
+    assert.equal(reportAudit.summary.errors, 0);
+    assert.equal(
+      reportAudit.findings.some(
+        (f) => f.code === 'report-mode' && f.constraintId === 'ts/no-unknown-cast',
+      ),
+      true,
+    );
+    rmSync(badPath);
+  },
+);
+
+test(
   'fresh pnpm project: init subset -> add coverage -> install missing -> selftest -> retire coverage',
   { timeout: 420_000 },
   (t) => {

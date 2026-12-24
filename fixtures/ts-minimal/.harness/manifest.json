@@ -422,7 +422,7 @@
     {
       "path": ".githooks/pre-push",
       "templateId": "ts/pre-push",
-      "templateVersion": 3,
+      "templateVersion": 4,
       "ownership": "managed",
       "sha256": "8e4682acbbeb83d0ac4a320a6f4f4a1c55578a4bb742bf42e9f01f59cad65b99",
       "mode": 493
@@ -430,7 +430,7 @@
     {
       "path": ".github/workflows/ci.yml",
       "templateId": "ts/ci",
-      "templateVersion": 4,
+      "templateVersion": 5,
       "ownership": "managed",
       "sha256": "9d33107c284a877d12ad0e516dc4a9bf71ba6a22fe217877e7e38419d689282d"
     }

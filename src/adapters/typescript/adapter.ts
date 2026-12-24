@@ -207,6 +207,31 @@ function catalogFor(packageManager: PackageManagerName): ConstraintDefinition[] 
       ratchetExtractor: 'no-empty-catch',
     },
     {
+      id: 'ts/no-unknown-cast',
+      title: 'Forbid as unknown casts',
+      description:
+        'A project-owned TypeScript compiler API check that rejects `as unknown` casts (including `as unknown as T`).',
+      category: 'typecheck',
+      stages: ['pre-push', 'ci'],
+      mode: 'enforce',
+      checkCommand: ['node', 'scripts/check-no-unknown-cast.mjs'],
+      remediation:
+        'Narrow or validate the value with a type guard or schema check instead of casting through unknown.',
+      selftest: {
+        mode: 'fixture',
+        command: ['node', 'scripts/check-no-unknown-cast.mjs'],
+        positiveArgs: ['.harness/fixtures/no-unknown-cast/good.ts'],
+        negativeArgs: ['.harness/fixtures/no-unknown-cast/bad.ts'],
+        negativeMustContain: 'as unknown cast',
+      },
+      files: [
+        'scripts/check-no-unknown-cast.mjs',
+        '.harness/fixtures/no-unknown-cast/good.ts',
+        '.harness/fixtures/no-unknown-cast/bad.ts',
+      ],
+      packages: ['typescript@^6.0.3'],
+    },
+    {
       id: 'repo/agents-md',
       title: 'Keep AGENTS.md complete and concise',
       description:
@@ -325,6 +350,22 @@ const ALL_FILES: readonly FileSpec[] = [
   {
     path: '.harness/fixtures/no-empty-catch/bad.ts',
     templateId: 'ts/no-empty-catch-bad',
+    ownership: 'managed',
+  },
+  {
+    path: 'scripts/check-no-unknown-cast.mjs',
+    templateId: 'ts/no-unknown-cast',
+    ownership: 'managed',
+    mode: 0o755,
+  },
+  {
+    path: '.harness/fixtures/no-unknown-cast/good.ts',
+    templateId: 'ts/no-unknown-cast-good',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/no-unknown-cast/bad.ts',
+    templateId: 'ts/no-unknown-cast-bad',
     ownership: 'managed',
   },
   {

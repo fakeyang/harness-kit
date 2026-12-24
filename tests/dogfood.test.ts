@@ -25,7 +25,7 @@ const TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
   },
   'repo/agents-md': {
     version: 1,
-    sha256: 'f10215a4d956513770c5f8053ad91da3a9d223aa4f0084d246459cd0af97569a',
+    sha256: '089b1a86b41af1e7e0443806a921f8b7ede22c9434393c18812aedb7ac7592e9',
   },
   'repo/pr-template': {
     version: 1,
@@ -98,6 +98,18 @@ const TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
   'ts/no-empty-catch-bad': {
     version: 1,
     sha256: '621453c6962b10f91eb1744653269d583ea7496d94dbfd3025771af1d3194ee2',
+  },
+  'ts/no-unknown-cast-bad': {
+    version: 1,
+    sha256: 'f410542dd2e6bbd34e022359ba807ea9e32e0e21cedd6745262cf78d8bb81722',
+  },
+  'ts/no-unknown-cast-good': {
+    version: 1,
+    sha256: 'fedcb66e8d56cbf465b508dd3433e5366ddf4ba3f67e7f84ef0cfbbe8d99b552',
+  },
+  'ts/no-unknown-cast': {
+    version: 1,
+    sha256: '0b29a7ccd226ddc4a64b33eb272a5f002477657747898657259aa6cb5c1e052d',
   },
   'ts/lint-fixture-good': {
     version: 1,
@@ -180,12 +192,12 @@ const TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
     sha256: 'e13d290b1f22845e350f68240afe67af969d10be725390abdc7657a0023cd0f9',
   },
   'ts/pre-push': {
-    version: 3,
-    sha256: '3b1a57a9a032eaa8ba9d09cfa0d45d2c57cf09aa621cda7febefe4543fe5163a',
+    version: 4,
+    sha256: '0ac97f89cf2a061abe07449628349b4492997534f68fe6448941b96bbb0f768f',
   },
   'ts/ci': {
-    version: 4,
-    sha256: 'ee58510deba40511b202fb37be306674d1bb1176b88774ebb6121642110c477c',
+    version: 5,
+    sha256: '447fb8ae82f94a02c1a16de20fc5a9c60d5974df54a67c9ce53cce25f5dd4152',
   },
 };
 
