@@ -27,7 +27,6 @@
         "."
       ],
       "remediation": "Fix the reported Oxlint findings; do not add a blanket suppression.",
-      "ratchetExtractor": "oxlint",
       "selftest": {
         "mode": "fixture",
         "command": [
@@ -45,7 +44,8 @@
           ".harness/fixtures/lint/bad.ts"
         ],
         "negativeMustContain": "no-debugger"
-      }
+      },
+      "ratchetExtractor": "oxlint"
     },
     {
       "id": "ts/format",
@@ -64,7 +64,6 @@
         "."
       ],
       "remediation": "Run the formatter, review the diff, and commit the formatted files.",
-      "ratchetExtractor": "prettier",
       "selftest": {
         "mode": "fixture",
         "command": [
@@ -84,7 +83,8 @@
           ".harness/fixtures/format/bad.ts"
         ],
         "negativeMustContain": "Code style issues found"
-      }
+      },
+      "ratchetExtractor": "prettier"
     },
     {
       "id": "ts/typecheck",
@@ -102,7 +102,6 @@
         "--noEmit"
       ],
       "remediation": "Fix the type error or make the boundary validation explicit.",
-      "ratchetExtractor": "tsc",
       "selftest": {
         "mode": "fixture",
         "command": [
@@ -119,7 +118,8 @@
           ".harness/fixtures/typecheck/tsconfig.bad.json"
         ],
         "negativeMustContain": "TS2322"
-      }
+      },
+      "ratchetExtractor": "tsc"
     },
     {
       "id": "ts/test",
@@ -203,7 +203,6 @@
         "scripts/check-no-empty-catch.mjs"
       ],
       "remediation": "Handle the error, log it, or record why it is safe to ignore.",
-      "ratchetExtractor": "no-empty-catch",
       "selftest": {
         "mode": "fixture",
         "command": [
@@ -217,6 +216,36 @@
           ".harness/fixtures/no-empty-catch/bad.ts"
         ],
         "negativeMustContain": "empty catch block"
+      },
+      "ratchetExtractor": "no-empty-catch"
+    },
+    {
+      "id": "repo/agents-md",
+      "title": "Keep AGENTS.md complete and concise",
+      "category": "docs",
+      "stages": [
+        "pre-push",
+        "ci"
+      ],
+      "mode": "enforce",
+      "checkCommand": [
+        "node",
+        "scripts/check-agents-md.mjs"
+      ],
+      "remediation": "Fill in the missing Commands or Conventions section, or trim AGENTS.md under the line budget.",
+      "selftest": {
+        "mode": "fixture",
+        "command": [
+          "node",
+          "scripts/check-agents-md.mjs"
+        ],
+        "positiveArgs": [
+          ".harness/fixtures/agents-md/good.md"
+        ],
+        "negativeArgs": [
+          ".harness/fixtures/agents-md/bad.md"
+        ],
+        "negativeMustContain": "missing required section: ## Conventions"
       }
     }
   ],
@@ -424,7 +453,7 @@
       "templateId": "ts/pre-push",
       "templateVersion": 5,
       "ownership": "managed",
-      "sha256": "8e4682acbbeb83d0ac4a320a6f4f4a1c55578a4bb742bf42e9f01f59cad65b99",
+      "sha256": "9fdae382e32a2067b79954b8ef51b5a1cd658ca66213688169dd5c15453f8778",
       "mode": 493
     },
     {
@@ -432,7 +461,36 @@
       "templateId": "ts/ci",
       "templateVersion": 7,
       "ownership": "managed",
-      "sha256": "9d33107c284a877d12ad0e516dc4a9bf71ba6a22fe217877e7e38419d689282d"
+      "sha256": "05724f7fea255d0429633bca32a7191def1537160a465462804d24fb26a9f2f1"
+    },
+    {
+      "path": "AGENTS.md",
+      "templateId": "repo/agents-md",
+      "templateVersion": 1,
+      "ownership": "seeded",
+      "sha256": "f9c5c4c058d95bcb68484888c40483d480ddb806a352c94b9b6ea2807715767c"
+    },
+    {
+      "path": "scripts/check-agents-md.mjs",
+      "templateId": "repo/check-agents-md",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "17d83ca89bc9379b96ab95647ab892ff0ec01135a4da6ea3160a42b3d16689aa",
+      "mode": 493
+    },
+    {
+      "path": ".harness/fixtures/agents-md/good.md",
+      "templateId": "repo/agents-md-good",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "feac4963715aa4a5a6507fe7218f2756fde52d80f9e8d817c4fdba744c44745f"
+    },
+    {
+      "path": ".harness/fixtures/agents-md/bad.md",
+      "templateId": "repo/agents-md-bad",
+      "templateVersion": 1,
+      "ownership": "managed",
+      "sha256": "8d84952f5011a160c20c48ca91f8d89b245e02833ece714ffd44bf43930bf52f"
     }
   ],
   "hooks": {

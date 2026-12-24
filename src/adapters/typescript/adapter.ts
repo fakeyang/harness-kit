@@ -21,6 +21,7 @@ const MINIMAL_PRESET_IDS = [
   'ts/test',
   'ts/coverage',
   'ts/no-empty-catch',
+  'repo/agents-md',
 ];
 
 const TYPESCRIPT_PRESETS = [

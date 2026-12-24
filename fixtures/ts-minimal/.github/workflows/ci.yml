@@ -23,3 +23,4 @@ jobs:
       - run: pnpm exec tsc --noEmit
       - run: pnpm exec vitest run --coverage
       - run: node scripts/check-no-empty-catch.mjs
+      - run: node scripts/check-agents-md.mjs

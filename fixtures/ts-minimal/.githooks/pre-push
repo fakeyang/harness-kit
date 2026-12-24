@@ -3,3 +3,4 @@ set -eu
 
 pnpm exec tsc --noEmit
 pnpm exec vitest run
+node scripts/check-agents-md.mjs

@@ -65,7 +65,7 @@ const TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
   },
   'repo/agents-md': {
     version: 1,
-    sha256: '0dde56c0e8bb51c47a738d9ce74ad474edb3d4c47cc589bd380f179dbcfce671',
+    sha256: 'f31846def6f3b6495f4574af7dbff63b6881ff4bd46e3b86450619b686f11e96',
   },
   'repo/pr-template': {
     version: 1,
@@ -290,7 +290,7 @@ const YARN_BUN_TEMPLATE_PINS: Record<string, { version: number; sha256: string }
   },
   'repo/agents-md': {
     version: 1,
-    sha256: '83e85b3b028c1b630bd14658acc15d4e2fa6c58bd64d72735bcae3c3c2cbbc83',
+    sha256: '8b54a56d140fdf389c152e1afdba99f0040e7ff5f029d45cbfcf57fc553a2973',
   },
   'repo/pr-template': {
     version: 1,

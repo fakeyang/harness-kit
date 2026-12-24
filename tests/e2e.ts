@@ -117,7 +117,7 @@ test(
   () => {
     runOk(['pnpm', 'install', '--frozen-lockfile'], FIXTURE_ROOT);
     assertCleanAudit(FIXTURE_ROOT);
-    assertAllSelftestsPass(FIXTURE_ROOT, 6);
+    assertAllSelftestsPass(FIXTURE_ROOT, 7);
 
     for (const constraint of readManifest(FIXTURE_ROOT).constraints) {
       const result = run(constraint.checkCommand, FIXTURE_ROOT, 120_000);
@@ -174,7 +174,7 @@ for (const scenario of [
         `expected TS 6, got ${typescriptPkg.version}`,
       );
 
-      assertAllSelftestsPass(root, 6);
+      assertAllSelftestsPass(root, 7);
 
       for (const constraint of readManifest(root).constraints) {
         const result = run(constraint.checkCommand, root, 120_000);
@@ -381,7 +381,7 @@ test(
       [],
     );
 
-    assertAllSelftestsPass(root, 6);
+    assertAllSelftestsPass(root, 7);
     assertCleanAudit(root);
 
     const preCommitPath = join(root, '.githooks', 'pre-commit');

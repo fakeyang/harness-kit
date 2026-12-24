@@ -10,7 +10,7 @@ import { buildProjectPlan } from '../src/app/plan.ts';
 import { applyRetire, planRetire } from '../src/app/retire.ts';
 import { runSelftests } from '../src/app/selftest.ts';
 import { addText } from '../src/cli/format.ts';
-import { planUpgrade } from '../src/app/upgrade.ts';
+import { applyUpgrade, planUpgrade } from '../src/app/upgrade.ts';
 import { runCommand } from '../src/core/commands.ts';
 import { readManifest } from '../src/core/manifest.ts';
 import { hasErrorCode, makeTypeScriptProject } from './helpers.ts';
@@ -22,15 +22,40 @@ const PRETTIER_PROJECT_OPTIONS = {
   printWidth: 100,
 };
 
-test('governance preset initializes repo/agents-md without polluting default minimal', async (t) => {
+test('minimal defaults to seven including repo/agents-md while governance keeps its four items', async (t) => {
   const defaultRoot = makeTypeScriptProject(t);
   const defaultPlan = buildProjectPlan(defaultRoot);
   assert.equal(defaultPlan.projectPlan.preset, 'minimal');
-  assert.equal(defaultPlan.projectPlan.constraints.length, 6);
+  assert.equal(defaultPlan.projectPlan.constraints.length, 7);
+  assert.equal(
+    defaultPlan.projectPlan.constraints.some((c) => c.id === 'repo/agents-md'),
+    true,
+  );
+  assert.deepEqual(
+    defaultPlan.projectPlan.requiredPackages,
+    buildProjectPlan(defaultRoot, { exclude: ['repo/agents-md'] }).projectPlan.requiredPackages,
+  );
   assert.equal(defaultPlan.projectPlan.installCommand === null, false);
   initializeProject(defaultRoot, { installHooks: false });
-  assert.equal(existsSync(join(defaultRoot, 'AGENTS.md')), false);
-  assert.equal(existsSync(join(defaultRoot, 'scripts/check-agents-md.mjs')), false);
+  assert.equal(existsSync(join(defaultRoot, 'AGENTS.md')), true);
+  assert.equal(existsSync(join(defaultRoot, 'scripts/check-agents-md.mjs')), true);
+  assert.equal(
+    (statSync(join(defaultRoot, 'scripts/check-agents-md.mjs')).mode & 0o111) !== 0,
+    true,
+  );
+  assert.equal(existsSync(join(defaultRoot, '.harness/fixtures/agents-md/good.md')), true);
+  assert.equal(existsSync(join(defaultRoot, '.harness/fixtures/agents-md/bad.md')), true);
+  const defaultManifest = readManifest(defaultRoot);
+  assert.equal(defaultManifest.preset, 'minimal');
+  assert.equal(defaultManifest.files.find((f) => f.path === 'AGENTS.md')?.ownership, 'seeded');
+  const defaultHook = readFileSync(join(defaultRoot, '.githooks/pre-push'), 'utf8');
+  const defaultCi = readFileSync(join(defaultRoot, '.github/workflows/ci.yml'), 'utf8');
+  assert.equal(defaultHook.includes('node scripts/check-agents-md.mjs\n'), true);
+  assert.equal(defaultHook.includes('node scripts/check-agents-md.mjs || true'), false);
+  assert.equal(defaultCi.includes('- run: node scripts/check-agents-md.mjs\n'), true);
+  assert.deepEqual(auditProject(defaultRoot).summary, { errors: 0, warnings: 0, info: 0 });
+  assert.equal(runSelftests(defaultRoot, ['repo/agents-md'])[0]?.passed, true);
+  assert.equal(runCommand(defaultRoot, ['node', 'scripts/check-agents-md.mjs']).exitCode, 0);
 
   const root = makeTypeScriptProject(t);
   const plan = buildProjectPlan(root, { preset: 'governance' });
@@ -90,8 +115,28 @@ test('governance preset initializes repo/agents-md without polluting default min
   assert.equal(runCommand(root, ['node', 'scripts/check-agents-md.mjs']).exitCode, 0);
   const agentsText = readFileSync(join(root, 'AGENTS.md'), 'utf8');
   assert.equal(agentsText.includes('- ``'), false);
-  assert.equal(agentsText.includes('## Review workflow\n'), true);
-  assert.equal(agentsText.includes('independent reviewer'), true);
+  assert.equal(agentsText.includes('## Product delivery workflow\n'), true);
+  assert.equal(agentsText.includes('## Review workflow'), false);
+  for (const phrase of [
+    'Planner',
+    'Generator',
+    'Evaluator',
+    'productDepth',
+    'functionality',
+    'visualDesign',
+    'codeQuality',
+    'commit SHA',
+    'git mutations',
+    '2 rounds',
+  ]) {
+    assert.equal(agentsText.includes(phrase), true, `expected instruction phrase: ${phrase}`);
+  }
+  assert.equal(
+    agentsText.includes(
+      'cannot prove that Planner, Generator, and Evaluator were genuinely independent agents',
+    ),
+    true,
+  );
   assert.ok(agentsText.split('\n').length <= 150);
 
   const prettierConfig = {
@@ -296,7 +341,7 @@ test('check-agents-md ignores headings and content inside HTML comments', (t) =>
 
 test('addText reports when added constraints need no npm packages', (t) => {
   const root = makeTypeScriptProject(t);
-  initializeProject(root, { installHooks: false });
+  initializeProject(root, { exclude: ['repo/agents-md'], installHooks: false });
   const plan = planAdd(root, { constraints: ['repo/agents-md'], installHooks: false });
   assert.deepEqual(plan.requiredPackages, []);
   assert.match(addText(plan, null, null), /Added constraints require no additional npm packages\./);
@@ -320,11 +365,33 @@ test('selection validation supports governance preset and rejects preset conflic
 
   const excludePlan = buildProjectPlan(root, { exclude: ['ts/lint'] });
   assert.equal(excludePlan.projectPlan.preset, 'custom');
+  assert.equal(excludePlan.projectPlan.constraints.length, 6);
+
+  const excludeAgents = buildProjectPlan(root, { exclude: ['repo/agents-md'] });
+  assert.equal(excludeAgents.projectPlan.preset, 'custom');
+  assert.equal(excludeAgents.projectPlan.constraints.length, 6);
   assert.equal(
-    excludePlan.projectPlan.constraints.some((c) => c.id === 'repo/agents-md'),
+    excludeAgents.projectPlan.constraints.some((c) => c.id === 'repo/agents-md'),
     false,
   );
-  assert.equal(excludePlan.projectPlan.constraints.length, 5);
+  for (const path of [
+    'AGENTS.md',
+    'scripts/check-agents-md.mjs',
+    '.harness/fixtures/agents-md/good.md',
+  ]) {
+    assert.equal(
+      excludeAgents.projectPlan.files.some((f) => f.path === path),
+      false,
+      `unexpected planned file: ${path}`,
+    );
+  }
+
+  const excludeRoot = makeTypeScriptProject(t);
+  initializeProject(excludeRoot, { exclude: ['repo/agents-md'], installHooks: false });
+  assert.equal(readManifest(excludeRoot).preset, 'custom');
+  assert.equal(existsSync(join(excludeRoot, 'AGENTS.md')), false);
+  assert.equal(existsSync(join(excludeRoot, 'scripts/check-agents-md.mjs')), false);
+  assert.equal(existsSync(join(excludeRoot, '.harness/fixtures/agents-md')), false);
 
   const mixed = buildProjectPlan(root, { constraints: ['repo/agents-md', 'ts/lint'] });
   assert.equal(mixed.projectPlan.preset, 'custom');
@@ -358,16 +425,17 @@ test('existing AGENTS.md is skipped as seeded and checked for governance section
     '# Owner AGENTS\n\n## Commands\n\n- pnpm test\n\n## Conventions\n\n- be careful\n';
   writeFileSync(join(root, 'AGENTS.md'), existing);
 
-  const init = initializeProject(root, { preset: 'governance', installHooks: false });
+  const init = initializeProject(root, { installHooks: false });
   assert.deepEqual(init.skipped, ['AGENTS.md']);
   assert.deepEqual(init.adopted, []);
+  assert.equal(readManifest(root).preset, 'minimal');
   assert.equal(readFileSync(join(root, 'AGENTS.md'), 'utf8'), existing);
   assert.equal(
     readManifest(root).files.some((f) => f.path === 'AGENTS.md'),
     false,
   );
-  assert.deepEqual(auditProject(root).summary, { errors: 0, warnings: 0, info: 3 });
-  assert.equal(runSelftests(root)[0]?.passed, true);
+  assert.deepEqual(auditProject(root).summary, { errors: 0, warnings: 0, info: 0 });
+  assert.equal(runSelftests(root, ['repo/agents-md'])[0]?.passed, true);
 
   writeFileSync(join(root, 'AGENTS.md'), '# Owner AGENTS\n\n## Commands\n\n- pnpm test\n');
   const check = runCommand(root, ['node', 'scripts/check-agents-md.mjs']);
@@ -376,29 +444,13 @@ test('existing AGENTS.md is skipped as seeded and checked for governance section
   assert.equal(auditProject(root).summary.errors, 0);
 });
 
-test('add and retire of repo/agents-md round-trip preset labels and preserve seeded AGENTS.md', (t) => {
+test('retire and add of repo/agents-md round-trip default minimal through custom back to minimal', (t) => {
   const root = makeTypeScriptProject(t);
   initializeProject(root, { installHooks: false });
   assert.equal(readManifest(root).preset, 'minimal');
+  assert.equal(readManifest(root).constraints.length, 7);
   assert.equal(
     planUpgrade(root).suggestions.some((s) => s.constraintId === 'repo/agents-md'),
-    true,
-  );
-
-  applyAdd(planAdd(root, { constraints: ['repo/agents-md'], installHooks: false }));
-  assert.equal(readManifest(root).preset, 'custom');
-  assert.equal(existsSync(join(root, 'scripts/check-agents-md.mjs')), true);
-  assert.equal(auditProject(root).summary.errors, 0);
-
-  const governanceOnly = makeTypeScriptProject(t);
-  initializeProject(governanceOnly, { preset: 'governance', installHooks: false });
-  const govUpgrade = planUpgrade(governanceOnly);
-  assert.equal(
-    govUpgrade.suggestions.some((s) => s.constraintId === 'repo/agents-md'),
-    false,
-  );
-  assert.equal(
-    govUpgrade.notices.some((n) => n.kind === 'constraint-removed'),
     false,
   );
 
@@ -416,6 +468,64 @@ test('add and retire of repo/agents-md round-trip preset labels and preserve see
     readFileSync(join(root, '.githooks/pre-push'), 'utf8').includes('check-agents-md.mjs'),
     false,
   );
-  assert.equal(readManifest(root).preset, 'minimal');
+  assert.equal(readManifest(root).preset, 'custom');
+  assert.equal(readManifest(root).constraints.length, 6);
   assert.deepEqual(auditProject(root).summary, { errors: 0, warnings: 0, info: 0 });
+
+  const readd = planAdd(root, { constraints: ['repo/agents-md'], installHooks: false });
+  assert.deepEqual(readd.skipped, ['AGENTS.md']);
+  assert.deepEqual(readd.requiredPackages, []);
+  applyAdd(readd);
+  assert.equal(readManifest(root).preset, 'minimal');
+  assert.equal(readManifest(root).constraints.length, 7);
+  assert.equal(existsSync(join(root, 'scripts/check-agents-md.mjs')), true);
+  assert.equal(auditProject(root).summary.errors, 0);
+  assert.equal(auditProject(root).summary.warnings, 0);
+
+  const governanceOnly = makeTypeScriptProject(t);
+  initializeProject(governanceOnly, { preset: 'governance', installHooks: false });
+  const govUpgrade = planUpgrade(governanceOnly);
+  assert.equal(
+    govUpgrade.suggestions.some((s) => s.constraintId === 'repo/agents-md'),
+    false,
+  );
+  assert.equal(
+    govUpgrade.notices.some((n) => n.kind === 'constraint-removed'),
+    false,
+  );
+});
+
+test('legacy six-constraint minimal manifest is relabelled custom on upgrade without auto-adding constraints', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { exclude: ['repo/agents-md'], installHooks: false });
+  const legacy = readManifest(root);
+  assert.equal(legacy.constraints.length, 6);
+  legacy.preset = 'minimal';
+  writeFileSync(join(root, '.harness', 'manifest.json'), `${JSON.stringify(legacy, null, 2)}\n`);
+
+  const dryUpgrade = planUpgrade(root);
+  assert.equal(dryUpgrade.manifest?.preset, 'custom');
+  assert.equal(dryUpgrade.manifest?.constraints.length, 6);
+  assert.equal(
+    dryUpgrade.changes.some((change) => change.path === 'AGENTS.md'),
+    false,
+  );
+  assert.equal(
+    dryUpgrade.suggestions.some((s) => s.constraintId === 'repo/agents-md'),
+    true,
+  );
+  assert.equal(readManifest(root).preset, 'minimal');
+
+  const applied = applyUpgrade(dryUpgrade);
+  assert.equal(applied.audit.summary.errors, 0);
+  assert.equal(applied.audit.summary.warnings, 0);
+  const after = readManifest(root);
+  assert.equal(after.preset, 'custom');
+  assert.equal(after.constraints.length, 6);
+  assert.equal(
+    after.constraints.some((c) => c.id === 'repo/agents-md'),
+    false,
+  );
+  assert.equal(existsSync(join(root, 'scripts/check-agents-md.mjs')), false);
+  assert.equal(existsSync(join(root, '.githooks/pre-push')), true);
 });

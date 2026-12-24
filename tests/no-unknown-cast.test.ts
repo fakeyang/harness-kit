@@ -51,7 +51,15 @@ test('ts/no-unknown-cast is an opt-in catalog constraint outside minimal and gov
   }
   assert.deepEqual(
     typescriptAdapter.presets.find((preset) => preset.name === 'minimal')?.constraints,
-    ['ts/lint', 'ts/format', 'ts/typecheck', 'ts/test', 'ts/coverage', 'ts/no-empty-catch'],
+    [
+      'ts/lint',
+      'ts/format',
+      'ts/typecheck',
+      'ts/test',
+      'ts/coverage',
+      'ts/no-empty-catch',
+      'repo/agents-md',
+    ],
   );
 });
 

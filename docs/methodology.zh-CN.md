@@ -95,10 +95,10 @@ Manifest 里的 `checkCommand` **永远是底层检查命令**（即使处于 `r
 适配器对外分三层：
 
 - `catalogConstraints(facts)`：**全量**目录。`validateSelection`、`audit`、`add`、`retire` 和 `upgrade` 必须读这一层，否则不在默认子集里的约束会被误判成「未知」或「已从适配器移除」。
-- `presets`（`minimal`、`governance`）：命名 id 集合。`minimal` 永远只有那 6 个 `ts/*` 约束，绝不混入治理项。
+- `presets`（`minimal`、`governance`）：命名 id 集合。`minimal` 是 6 个 `ts/*` 约束加 `repo/agents-md`（共 7 个 id）；`governance` 仍是原来的 4 个 `repo/*` 项。`repo/agents-md` 是唯一进入 `minimal` 的治理项：它不增加 npm 依赖，却让每个新项目默认带上 agent 协作交付约定和确定的章节/行数检查；其余纯文件 `repo/*` 模板留在 `minimal` 之外保持可选，避免默认最小集堆满只检查文件存在的模板。
 - `buildPlan(facts, selection)`：通过 `resolveSelection`（`src/core/selection.ts`）解析 `preset` / `constraints` / `exclude` / `report` / `ratchet`，对所需 `files` 和 `packages` 去重，并用 `computePreset` 计算标签。
 
-`computePreset` 只在「约束 **id 集合与 preset 完全相等** 且 **全部约束 mode 等于目录默认 mode**」时才返回 `minimal` 或 `governance`，否则返回 `custom`。因此目录后续新增约束不会改变老项目的 preset 归属；经过 `add`/`retire` 拼出来的混合集合自然变成 `custom`。
+`computePreset` 只在「约束 **id 集合与 preset 完全相等** 且 **全部约束 mode 等于目录默认 mode**」时才返回 `minimal` 或 `governance`，否则返回 `custom`。因此目录在命名 preset 之外新增约束不会改变老项目的 preset 标签，`add`/`retire` 拼出来的混合集合也会变成 `custom`。但如果 preset 自身定义变了（如 `minimal` 新增 `repo/agents-md`），重算就会受影响：只含旧 6 个 id 的老 manifest 在下次重算（如 `upgrade`）时会变成 `custom`，而 `upgrade` 依然不会自动补加 `repo/agents-md`。
 
 增量命令尊重磁盘现状：
 
@@ -185,7 +185,7 @@ Manifest 里的 `checkCommand` **永远是底层检查命令**（即使处于 `r
 - **为什么基线严格只减不增，而不是每次 `baseline --apply` 都直接刷成当前结果？** 如果把当前违规刷进已有基线，任何人只要跑一下 `baseline --apply` 就能把新违规合法化，ratchet 就名存实亡了。只减不增意味着减少基线条目的唯一办法就是真正把底层违规修掉。初始捕获只在每轮 ratchet 采用时发生一次（除非退出全部 ratchet 清掉 `manifest.baseline` 后重新开始）。
 - **为什么把选择、接线文本、ratchet 比对做成纯函数？** `selection.ts` 和 `ratchet.ts` 的纯函数被模板、`upgrade`、`resolve`、`audit` 和 `baseline` 共用，保证各方渲染和检查的命令字符串一字不差。目前剩下的结构风险是过程编排代码偏大：`upgrade.ts` 和 `retire.ts` 过程式逻辑较多，主要靠回归测试和独立审查守住不变量，还没有完全收敛成一个小型状态机 reducer。
 
-- **为什么 Reviewer/Fixer 闭环写进 `AGENTS.md`/`SKILL.md` 指令，而不是做成 harness 门禁？** 独立 Reviewer（未参与本次编写、只读审查 diff）提出意见、分诊后交给独立 Fixer 修复并补回归测试、再重跑检查并复查，这是给 Agent 看的协作流程约定。hook 或 CI 能检查「有没有一段 review 记录文字」，却无法证明「真的发生了一次独立审查」。把它硬做成机械检查就违反了 I2。因此工具只在 `repo/agents-md` 种子里为新项目的 `AGENTS.md` 写入 `## Review workflow` 小节、在 `SKILL.md` 里说明这条约定，而 `check-agents-md.mjs` 只校验它能证明的结构项（必需小节和行数）。又由于 `AGENTS.md` 是 `seeded`、升级从不自动改写，`repo/agents-md` 模板版本保持 `1`，避免给老项目留下消不掉的版本警告。
+- **为什么 Planner/Generator/Evaluator 交付流程写进 `AGENTS.md`/`SKILL.md` 指令而不是 harness 门禁，又为什么放进默认 `minimal`？** Planner（主 agent）把短需求扩成高层规格并冻结 sprint contract；Generator（编码子 agent）一次做一个 sprint，负责实现、测试、自评和返工；Evaluator（独立的只读子 agent，不改源码、不做 git mutation）在编码前确认可测试行为，编码后针对固定的本地 commit SHA 验收——阅读 diff、跑真实检查（按项目类型选 CLI、API、数据库或 Playwright 驱动），按 `productDepth`、`functionality`、`visualDesign`、`codeQuality` 等 contract 维度和硬阈值打分，任一不达标即返工，返工最多 2 轮，之后由 Planner 向用户报告剩余分歧和风险。固定的 Git 时序（Generator 自评 -> 主 agent 本地建 commit 不 push -> Evaluator 按固定 SHA 验收 -> 返工产生新 commit 并重评 -> 用户授权后主 agent push/PR）是给 Agent 看的协作约定，不是 hook 或 CI 能证明发生过的事实：脚本可以检查有没有这段标题或文字，却无法证明真的存在三个相互独立的 agent。把它硬做成机械门禁就违反了 I2。因此工具在 `repo/agents-md` 种子里写入 `## Product delivery workflow` 小节、在 `SKILL.md` 里说明这条约定，而 `check-agents-md.mjs` 只校验它能证明的结构项（`## Commands`、`## Conventions` 和 150 行预算）。把 `repo/agents-md` 放进默认 `minimal`（零新增 npm 包）让新项目默认获得这套约定，同时不强迫老项目采用；纯文件 `repo/*` 模板不进默认 `minimal`，因为它们只增加模板文件而非确定性的项目检查。又由于 `AGENTS.md` 是 `seeded`、升级处置仅为 `notify-only`，`repo/agents-md` 模板版本保持 `1`，避免给老项目留下消不掉的 `template-update-available` 警告。
 
 ## 8. 各关注点对应的代码位置
 

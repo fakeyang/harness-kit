@@ -25,8 +25,13 @@ test('plan is read-only and produces the first vertical slice', (t) => {
   const root = makeTypeScriptProject(t);
   const { projectPlan } = buildProjectPlan(root);
 
-  assert.equal(projectPlan.constraints.length, 6);
-  assert.equal(projectPlan.files.length, 30);
+  assert.equal(projectPlan.preset, 'minimal');
+  assert.equal(projectPlan.constraints.length, 7);
+  assert.equal(
+    projectPlan.constraints.some((constraint) => constraint.id === 'repo/agents-md'),
+    true,
+  );
+  assert.equal(projectPlan.files.length, 34);
   assert.equal(projectPlan.conflicts.length, 0);
   assert.equal(existsSync(join(root, '.harness', 'manifest.json')), false);
   assert.equal(
@@ -49,16 +54,20 @@ test('init writes generated files and a manifest', (t) => {
   const root = makeTypeScriptProject(t);
   const result = initializeProject(root);
 
-  assert.equal(result.files.length, 30);
-  assert.equal(result.constraints.length, 6);
+  assert.equal(result.files.length, 34);
+  assert.equal(result.constraints.length, 7);
   assert.equal(existsSync(join(root, '.harness', 'manifest.json')), true);
   assert.equal(existsSync(join(root, '.githooks', 'pre-commit')), true);
   assert.equal(existsSync(join(root, '.github', 'workflows', 'ci.yml')), true);
+  assert.equal(existsSync(join(root, 'AGENTS.md')), true);
+  assert.equal(existsSync(join(root, 'scripts', 'check-agents-md.mjs')), true);
 
   const manifest = readManifest(root);
   assert.equal(manifest.schemaVersion, 1);
-  assert.equal(manifest.constraints.length, 6);
-  assert.equal(manifest.files.length, 30);
+  assert.equal(manifest.preset, 'minimal');
+  assert.equal(manifest.constraints.length, 7);
+  assert.equal(manifest.files.length, 34);
+  assert.equal(manifest.files.find((file) => file.path === 'AGENTS.md')?.ownership, 'seeded');
   assert.equal(
     manifest.files.every((file) => file.sha256.length === 64),
     true,
