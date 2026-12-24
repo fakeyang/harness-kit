@@ -10,7 +10,13 @@
   "env": {
     "builtin": true
   },
-  "ignorePatterns": ["**/node_modules/**", "**/dist/**", "**/coverage/**", "**/.harness/**"],
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/coverage/**",
+    "**/.harness/**",
+    "**/.yarn/**"
+  ],
   "overrides": [
     {
       "files": ["src/**/*.{ts,tsx}", "scripts/**/*.{ts,tsx,mjs}", "vitest.config.ts"],

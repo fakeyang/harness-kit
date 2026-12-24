@@ -224,9 +224,9 @@
     {
       "path": ".oxlintrc.json",
       "templateId": "ts/oxlint",
-      "templateVersion": 1,
+      "templateVersion": 2,
       "ownership": "managed",
-      "sha256": "933ff99215a4a8a3f4959e14e7cc094f86e765b046a489f3adf14d3fae78d4a6"
+      "sha256": "7ca41e21193ac1e6155d981b9eac796d4ad919fbe40b5375d5c53360aa3152f3"
     },
     {
       "path": ".prettierrc.json",
@@ -238,9 +238,9 @@
     {
       "path": ".prettierignore",
       "templateId": "ts/prettier-ignore",
-      "templateVersion": 2,
+      "templateVersion": 3,
       "ownership": "managed",
-      "sha256": "089d85448ab5a90f96aad2e5ae34f895e52208d2e3515cc4177e3d1d80881f11"
+      "sha256": "4e3c4edb407fb63dc5e7d8b056111973aa05a94acb432e62fbd2dec1062d92b3"
     },
     {
       "path": "tsconfig.json",

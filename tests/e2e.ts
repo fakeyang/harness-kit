@@ -254,14 +254,21 @@ for (const scenario of [
 
       const root = makeCleanProject(t, scenario.name, scenario.packageManagerField);
       rmSync(join(root, 'src', 'index.test.ts'));
-      writeFileSync(join(root, '.gitignore'), 'node_modules\ndist\ncoverage\n.yarn/\n');
       if (scenario.name === 'yarn') {
+        writeFileSync(
+          join(root, '.gitignore'),
+          'node_modules\ndist\ncoverage\n.yarn/*\n!.yarn/patches\n!.yarn/plugins\n!.yarn/releases\n!.yarn/sdks\n!.yarn/versions\n',
+        );
         writeFileSync(join(root, '.yarnrc.yml'), 'nodeLinker: node-modules\n');
+      } else {
+        writeFileSync(join(root, '.gitignore'), 'node_modules\ndist\ncoverage\n');
       }
       runOk(['git', 'init', '-q'], root);
 
+      const subset =
+        scenario.name === 'yarn' ? 'ts/lint,ts/format,ts/typecheck' : 'ts/lint,ts/typecheck';
       const init = cliJson<{ requiredPackages: string[]; installCommand: string | null }>(
-        ['init', '--root', root, '--constraints', 'ts/lint,ts/typecheck', '--json'],
+        ['init', '--root', root, '--constraints', subset, '--json'],
         root,
         env,
       );
@@ -278,10 +285,7 @@ for (const scenario of [
       const manifest = readManifest(root);
       for (const constraint of manifest.constraints) {
         if (scenario.name === 'yarn') {
-          assert.deepEqual(constraint.checkCommand.slice(0, 2), [
-            'yarn',
-            constraint.checkCommand[1],
-          ]);
+          assert.equal(constraint.checkCommand[0], 'yarn');
         } else {
           assert.deepEqual(constraint.checkCommand.slice(0, 2), ['bunx', '--no-install']);
           assert.equal(typeof constraint.checkCommand[2], 'string');
@@ -297,7 +301,28 @@ for (const scenario of [
         assert.equal(ci.includes('- run: bun install --frozen-lockfile\n'), true);
       }
 
-      assertAllSelftestsPass(root, 2, ['fixture'], env);
+      if (scenario.name === 'yarn') {
+        mkdirSync(join(root, '.yarn', 'releases'), { recursive: true });
+        mkdirSync(join(root, '.yarn', 'sdks'), { recursive: true });
+        writeFileSync(
+          join(root, '.yarn', 'releases', 'yarn-4.19.0.cjs'),
+          'var bundled={a:1,b:2};debugger;\nmodule.exports=bundled\n',
+        );
+        writeFileSync(
+          join(root, '.yarn', 'sdks', 'typescript.js'),
+          'var sdk={x:1,y:2};\ndebugger;\nmodule.exports=sdk\n',
+        );
+        for (const constraint of manifest.constraints) {
+          const check = run(constraint.checkCommand, root, 120_000, env);
+          assert.equal(
+            check.exitCode,
+            0,
+            `Yarn project check failed (expected .yarn ignored): ${constraint.id}\n${check.stdout}\n${check.stderr}`,
+          );
+        }
+      }
+
+      assertAllSelftestsPass(root, scenario.name === 'yarn' ? 3 : 2, ['fixture'], env);
       assertCleanAudit(root, env);
 
       const preCommitPath = join(root, '.githooks', 'pre-commit');
@@ -461,6 +486,21 @@ test(
     assert.equal(run([prePushPath], root).exitCode, 1);
 
     rmSync(badPath);
+    assert.equal(run([prePushPath], root).exitCode, 0);
+
+    const parenPath = join(root, 'src', 'bad-paren.ts');
+    const anglePath = join(root, 'src', 'bad-angle.ts');
+    writeFileSync(parenPath, "export const bad = '1' as (unknown);\n");
+    writeFileSync(anglePath, "export const bad = <unknown>'1';\n");
+    const bypassRun = run(['node', 'scripts/check-no-unknown-cast.mjs'], root);
+    assert.equal(bypassRun.exitCode, 1);
+    const bypassOut = `${bypassRun.stdout}\n${bypassRun.stderr}`;
+    assert.equal(bypassOut.includes('bad-paren.ts'), true, bypassOut);
+    assert.equal(bypassOut.includes('bad-angle.ts'), true, bypassOut);
+    assert.equal(bypassOut.includes('as unknown cast'), true, bypassOut);
+    assert.equal(run([prePushPath], root).exitCode, 1);
+    rmSync(parenPath);
+    rmSync(anglePath);
     assert.equal(run([prePushPath], root).exitCode, 0);
 
     cliJson(['upgrade', '--root', root, '--report', 'ts/no-unknown-cast', '--apply'], root);

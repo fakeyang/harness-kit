@@ -53,7 +53,7 @@ test('upgrade updates safe files and creates a sidecar for modified files', (t) 
   const upgraded = readManifest(root);
   const upgradedOxlint = upgraded.files.find((file) => file.path === '.oxlintrc.json');
   const upgradedPrettier = upgraded.files.find((file) => file.path === '.prettierrc.json');
-  assert.equal(upgradedOxlint?.templateVersion, 1);
+  assert.equal(upgradedOxlint?.templateVersion, 2);
   assert.equal(upgradedPrettier?.templateVersion, 0);
 });
 
@@ -346,7 +346,7 @@ test('resolve keeps baseline hash and templateVersion when target content was ne
   assert.equal(existsSync(`${ignorePath}.new`), false);
   assert.equal(
     readManifest(root).files.find((file) => file.path === '.prettierignore')?.templateVersion,
-    2,
+    3,
   );
   assert.equal(auditProject(root).summary.warnings, 0);
 });
@@ -467,7 +467,7 @@ test('upgrade skips a sidecar when local content already matches the new templat
   assert.equal(existsSync(join(root, '.prettierignore.new')), false);
   assert.equal(
     readManifest(root).files.find((file) => file.path === '.prettierignore')?.templateVersion,
-    2,
+    3,
   );
 });
 
