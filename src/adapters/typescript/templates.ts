@@ -120,6 +120,100 @@ export default defineConfig({
 });
 `;
 
+const PLAYWRIGHT_HARNESS_CONFIG = `import { defineConfig } from '@playwright/test';
+
+export default defineConfig({
+  testDir: './e2e',
+  outputDir: './node_modules/.cache/harness-playwright/project',
+  reporter: 'list',
+  use: {
+    baseURL: process.env.HARNESS_EVALUATION_BASE_URL ?? 'http://127.0.0.1:3000',
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+});
+`;
+
+const PLAYWRIGHT_EXAMPLE_SPEC = `import { expect, test } from '@playwright/test';
+
+test('page body is visible at baseURL', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('body')).toBeVisible();
+});
+`;
+
+const PLAYWRIGHT_FIXTURE_CONFIG = `import { fileURLToPath } from 'node:url';
+import { defineConfig } from '@playwright/test';
+
+const fixtureDir = fileURLToPath(new URL('./', import.meta.url));
+const serverScript = fileURLToPath(new URL('./server.mjs', import.meta.url));
+const outputDir = fileURLToPath(
+  new URL('../../../node_modules/.cache/harness-playwright/fixtures', import.meta.url),
+);
+
+export default defineConfig({
+  testDir: fixtureDir,
+  outputDir,
+  workers: 1,
+  timeout: 30_000,
+  reporter: 'list',
+  use: {
+    browserName: 'chromium',
+    headless: true,
+    baseURL: 'http://127.0.0.1:4179',
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+  webServer: {
+    command: 'node ' + JSON.stringify(serverScript),
+    url: 'http://127.0.0.1:4179',
+    reuseExistingServer: false,
+    timeout: 30_000,
+  },
+});
+`;
+
+const PLAYWRIGHT_FIXTURE_SERVER = `import { createServer } from 'node:http';
+
+const HOST = '127.0.0.1';
+const PORT = 4179;
+const HTML =
+  '<!doctype html><html><head><title>Harness fixture</title></head><body><h1>Harness evaluation ready</h1></body></html>';
+
+const server = createServer((_request, response) => {
+  response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  response.end(HTML);
+});
+
+function shutdown() {
+  server.close(() => process.exit(0));
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+
+server.listen(PORT, HOST, () => {
+  console.log('Fixture server listening on http://' + HOST + ':' + PORT);
+});
+`;
+
+const PLAYWRIGHT_FIXTURE_GOOD = `import { expect, test } from '@playwright/test';
+
+test('fixture page renders the ready heading', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Harness evaluation ready' })).toBeVisible();
+});
+`;
+
+const PLAYWRIGHT_FIXTURE_BAD = `import { expect, test } from '@playwright/test';
+
+test('fixture page lacks the distinctive heading so assertion fails', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Intentional missing heading' })).toBeVisible({
+    timeout: 5_000,
+  });
+});
+`;
+
 const NO_EMPTY_CATCH = `#!/usr/bin/env node
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
@@ -2293,6 +2387,42 @@ export const typescriptTemplates: readonly TemplateDefinition[] = [
     version: 1,
     description: 'Vitest and coverage configuration',
     render: () => VITEST,
+  },
+  {
+    id: 'ts/playwright-harness-config',
+    version: 1,
+    description: 'Seeded project Playwright config for manual evaluation runs',
+    render: () => PLAYWRIGHT_HARNESS_CONFIG,
+  },
+  {
+    id: 'ts/playwright-example-spec',
+    version: 1,
+    description: 'Seeded starter Playwright spec in e2e directory',
+    render: () => PLAYWRIGHT_EXAMPLE_SPEC,
+  },
+  {
+    id: 'ts/playwright-fixture-config',
+    version: 1,
+    description: 'Managed Playwright fixture config with local node:http webServer',
+    render: () => PLAYWRIGHT_FIXTURE_CONFIG,
+  },
+  {
+    id: 'ts/playwright-fixture-server',
+    version: 1,
+    description: 'Managed local node:http fixture server on 127.0.0.1:4179',
+    render: () => PLAYWRIGHT_FIXTURE_SERVER,
+  },
+  {
+    id: 'ts/playwright-fixture-good',
+    version: 1,
+    description: 'Positive Playwright fixture spec asserting ready heading',
+    render: () => PLAYWRIGHT_FIXTURE_GOOD,
+  },
+  {
+    id: 'ts/playwright-fixture-bad',
+    version: 1,
+    description: 'Negative Playwright fixture spec asserting absent heading',
+    render: () => PLAYWRIGHT_FIXTURE_BAD,
   },
   {
     id: 'ts/no-explicit-any-config',

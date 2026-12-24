@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -1076,6 +1076,143 @@ test(
     assert.equal(existsSync(join(root, 'docs/sprints/README.md')), true);
     assert.equal(existsSync(contractPath), true);
     assert.equal(readManifest(root).constraints.length, 0);
+    assertCleanAudit(root);
+  },
+);
+
+test(
+  'playwright evaluation: init subset -> install packages and Chromium -> real browser selftest -> lint/format and outputs clean',
+  { timeout: 900_000 },
+  async (t) => {
+    const root = makeCleanProject(t, 'playwright-evaluation', 'pnpm@12.6.0');
+    runOk(['git', 'init', '-q'], root);
+
+    const init = cliJson<{
+      requiredPackages: string[];
+      hooks: { installed: boolean };
+    }>(
+      ['init', '--root', root, '--constraints', 'ts/playwright-evaluation,ts/lint,ts/format'],
+      root,
+    );
+    assert.deepEqual(init.requiredPackages, ['oxlint', 'prettier', '@playwright/test']);
+    const manifest = readManifest(root);
+    assert.equal(manifest.preset, 'custom');
+    assert.deepEqual(
+      manifest.constraints.find((c) => c.id === 'ts/playwright-evaluation')?.stages,
+      [],
+    );
+    assert.equal(
+      readFileSync(join(root, '.githooks/pre-commit'), 'utf8').includes('playwright'),
+      false,
+    );
+    assert.equal(
+      readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8').includes('playwright'),
+      false,
+    );
+
+    runOk(['pnpm', 'add', '-D', ...init.requiredPackages], root, 420_000);
+    const browserInstall =
+      process.platform === 'linux'
+        ? ['pnpm', 'exec', 'playwright', 'install', '--with-deps', 'chromium']
+        : ['pnpm', 'exec', 'playwright', 'install', 'chromium'];
+    runOk(browserInstall, root, 600_000);
+
+    const selftests = cliJson<SelftestResult[]>(['selftest', '--root', root], root, {
+      ...process.env,
+    });
+    assert.equal(selftests.length, 3);
+    assert.equal(
+      selftests.every((r) => r.passed && r.mode === 'fixture'),
+      true,
+      JSON.stringify(
+        selftests.filter((r) => !r.passed),
+        null,
+        2,
+      ),
+    );
+    const pwSelftest = selftests.find((r) => r.constraintId === 'ts/playwright-evaluation');
+    assert.ok(pwSelftest);
+    assert.equal(pwSelftest.checks.length, 2);
+    assert.match(pwSelftest.checks[0]?.output ?? '', /1 passed/);
+    assert.match(pwSelftest.checks[1]?.output ?? '', /1 failed/);
+
+    assertCleanAudit(root);
+
+    for (const id of ['ts/lint', 'ts/format']) {
+      const check = manifest.constraints.find((c) => c.id === id)?.checkCommand;
+      assert.ok(check);
+      const result = run(check, root, 120_000);
+      assert.equal(result.exitCode, 0, `${id} failed:\n${result.stdout}\n${result.stderr}`);
+    }
+
+    const appServerProcess = spawn(
+      process.execPath,
+      [
+        '-e',
+        [
+          "const http = require('node:http');",
+          'const server = http.createServer((req, res) => { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); res.end("<!doctype html><html><body><main>Evaluation target app</main></body></html>"); });',
+          "process.on('SIGTERM', () => server.close(() => process.exit(0)));",
+          "server.listen(0, '127.0.0.1', () => process.stdout.write('PORT=' + server.address().port + '\\n'));",
+        ].join('\n'),
+      ],
+      { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] },
+    );
+    try {
+      const port = await new Promise<number>((resolve, reject) => {
+        const timer = setTimeout(
+          () => reject(new Error('Timed out waiting for app server port')),
+          10_000,
+        );
+        let buffer = '';
+        appServerProcess.stdout?.setEncoding('utf8');
+        appServerProcess.stdout?.on('data', (chunk: string) => {
+          buffer += chunk;
+          const match = /PORT=(\d+)/.exec(buffer);
+          if (match) {
+            clearTimeout(timer);
+            resolve(Number(match[1]));
+          }
+        });
+      });
+      const baseUrl = `http://127.0.0.1:${port}`;
+      const pwCommand = manifest.constraints.find(
+        (c) => c.id === 'ts/playwright-evaluation',
+      )?.checkCommand;
+      assert.ok(pwCommand);
+      const appRun = run(pwCommand, root, 120_000, {
+        ...process.env,
+        HARNESS_EVALUATION_BASE_URL: baseUrl,
+      });
+      assert.equal(appRun.exitCode, 0, `${appRun.stdout}\n${appRun.stderr}`);
+    } finally {
+      if (appServerProcess.exitCode === null) {
+        appServerProcess.kill('SIGTERM');
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => {
+            appServerProcess.kill('SIGKILL');
+            resolve();
+          }, 5_000);
+          appServerProcess.once('exit', () => {
+            clearTimeout(timer);
+            resolve();
+          });
+        });
+      }
+    }
+
+    assert.equal(existsSync(join(root, 'test-results')), false);
+    assert.equal(existsSync(join(root, 'playwright-report')), false);
+    for (const id of ['ts/lint', 'ts/format']) {
+      const check = manifest.constraints.find((c) => c.id === id)?.checkCommand;
+      assert.ok(check);
+      const result = run(check, root, 120_000);
+      assert.equal(
+        result.exitCode,
+        0,
+        `post-run ${id} failed:\n${result.stdout}\n${result.stderr}`,
+      );
+    }
     assertCleanAudit(root);
   },
 );
