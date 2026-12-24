@@ -202,6 +202,107 @@ const BAD_CATCH = `try {
 }
 `;
 
+const NO_UNKNOWN_CAST = `#!/usr/bin/env node
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { extname, join, relative } from 'node:path';
+import ts from 'typescript';
+
+const targets = process.argv.slice(2);
+const roots = targets.length > 0 ? targets : ['src'];
+const failures = [];
+
+if (typeof ts.createSourceFile !== 'function') {
+  console.error(
+    'check-no-unknown-cast requires the TypeScript 6 JavaScript compiler API (typescript@^6.0.3).',
+  );
+  process.exit(1);
+}
+
+function isSourceFile(name) {
+  return /\\.(?:ts|tsx|mts|cts)$/.test(name) && !name.endsWith('.d.ts');
+}
+
+function collectFiles(root) {
+  if (!existsSync(root)) {
+    return [];
+  }
+
+  if (statSync(root).isFile()) {
+    return isSourceFile(root) ? [root] : [];
+  }
+
+  const files = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === 'coverage') {
+      continue;
+    }
+
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectFiles(path));
+    } else if (isSourceFile(path) && extname(path) !== '') {
+      files.push(path);
+    }
+  }
+  return files;
+}
+
+for (const root of roots) {
+  for (const file of collectFiles(root)) {
+    const text = readFileSync(file, 'utf8');
+    const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+
+    function visit(node) {
+      if (ts.isAsExpression(node) && node.type.kind === ts.SyntaxKind.UnknownKeyword) {
+        const position = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+        failures.push({
+          file: relative(process.cwd(), file) || file,
+          line: position.line + 1,
+          column: position.character + 1,
+        });
+      }
+      ts.forEachChild(node, visit);
+    }
+
+    visit(sourceFile);
+  }
+}
+
+if (failures.length > 0) {
+  for (const failure of failures) {
+    console.error(
+      \`\${failure.file}:\${failure.line}:\${failure.column}: as unknown cast is not allowed. Narrow or validate the value instead.\`,
+    );
+  }
+  process.exitCode = 1;
+}
+`;
+
+const GOOD_UNKNOWN_CAST = `interface Payload {
+  ok: boolean;
+}
+
+export function parsePayload(input: unknown): Payload | null {
+  if (typeof input === 'object' && input !== null && 'ok' in input) {
+    const record = input as Record<string, unknown>;
+    return typeof record.ok === 'boolean' ? { ok: record.ok } : null;
+  }
+  return null;
+}
+
+export const genericValue = Promise.resolve<unknown>('done');
+`;
+
+const BAD_UNKNOWN_CAST = `interface Payload {
+  ok: boolean;
+}
+
+declare const raw: string;
+
+export const forced = raw as unknown as Payload;
+export const bareUnknown = raw as unknown;
+`;
+
 const LINT_FIXTURE_GOOD = `export const value = 1;
 `;
 
@@ -1187,6 +1288,24 @@ export const typescriptTemplates: readonly TemplateDefinition[] = [
     render: () => BAD_CATCH,
   },
   {
+    id: 'ts/no-unknown-cast',
+    version: 1,
+    description: 'Project-owned no-unknown-cast check',
+    render: () => NO_UNKNOWN_CAST,
+  },
+  {
+    id: 'ts/no-unknown-cast-good',
+    version: 1,
+    description: 'Positive fixture for the no-unknown-cast check',
+    render: () => GOOD_UNKNOWN_CAST,
+  },
+  {
+    id: 'ts/no-unknown-cast-bad',
+    version: 1,
+    description: 'Negative fixture for the no-unknown-cast check',
+    render: () => BAD_UNKNOWN_CAST,
+  },
+  {
     id: 'ts/lint-fixture-good',
     version: 1,
     description: 'Positive fixture for the Oxlint check',
@@ -1308,13 +1427,13 @@ export const typescriptTemplates: readonly TemplateDefinition[] = [
   },
   {
     id: 'ts/pre-push',
-    version: 3,
+    version: 4,
     description: 'Git pre-push hook',
     render: (context) => prePush(context),
   },
   {
     id: 'ts/ci',
-    version: 4,
+    version: 5,
     description: 'GitHub Actions harness checks',
     render: (context) => ci(context),
   },

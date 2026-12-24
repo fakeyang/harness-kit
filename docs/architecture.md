@@ -82,6 +82,7 @@ Generated files are copied into the target project. They are not loaded from the
 - `.prettierrc.json` and `.prettierignore`;
 - `vitest.config.ts`;
 - `scripts/check-no-empty-catch.mjs`;
+- `scripts/check-no-unknown-cast.mjs` (only when the optional `ts/no-unknown-cast` constraint is selected);
 - `.harness/fixtures/...`;
 - `.githooks/pre-commit` and/or `.githooks/pre-push` (only for stages used by the selected constraints);
 - `.github/workflows/ci.yml` (only when selected constraints include the `ci` stage);
