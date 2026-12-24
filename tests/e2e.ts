@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1010,6 +1018,65 @@ test(
     const failedResults = JSON.parse(failingSelftest.stdout) as SelftestResult[];
     assert.equal(failedResults[0]?.mode, 'file');
     assert.equal(failedResults[0]?.passed, false);
+  },
+);
+
+test(
+  'sprint contract solo: init -> default check -> selftest -> trailing byte hash failure -> restore -> retire',
+  { timeout: 180_000 },
+  (t) => {
+    const root = makeCleanProject(t, 'sprint-contract', 'pnpm@12.6.0');
+    runOk(['git', 'init', '-q'], root);
+
+    const init = cliJson<{
+      requiredPackages: string[];
+      installCommand: string | null;
+    }>(['init', '--root', root, '--constraints', 'repo/sprint-contract'], root);
+    assert.deepEqual(init.requiredPackages, []);
+    assert.equal(init.installCommand, null);
+    const manifest = readManifest(root);
+    assert.equal(manifest.preset, 'custom');
+    assert.deepEqual(
+      manifest.constraints.map((constraint) => constraint.stages),
+      [[]],
+    );
+    assert.equal(manifest.hooks, undefined);
+    assert.equal(existsSync(join(root, '.githooks')), false);
+    assert.equal(existsSync(join(root, '.github')), false);
+    assert.equal(
+      (statSync(join(root, 'scripts/check-sprint-evidence.mjs')).mode & 0o111) !== 0,
+      true,
+    );
+
+    runOk(['node', 'scripts/check-sprint-evidence.mjs'], root);
+    assertAllSelftestsPass(root, 1);
+    assertCleanAudit(root);
+
+    const contractPath = join(root, 'docs/sprints/example.contract.json');
+    const originalBytes = readFileSync(contractPath);
+    writeFileSync(contractPath, Buffer.concat([originalBytes, Buffer.from(' ')]));
+    const tampered = run(['node', 'scripts/check-sprint-evidence.mjs'], root);
+    assert.notEqual(tampered.exitCode, 0);
+    assert.equal(
+      `${tampered.stdout}\n${tampered.stderr}`.includes('contractSha256 mismatch'),
+      true,
+      `expected hash mismatch output, got:\n${tampered.stdout}\n${tampered.stderr}`,
+    );
+
+    writeFileSync(contractPath, originalBytes);
+    runOk(['node', 'scripts/check-sprint-evidence.mjs'], root);
+    assertAllSelftestsPass(root, 1);
+
+    const retired = cliJson<{
+      applied: { audit: AuditReport } | null;
+    }>(['retire', '--root', root, '--constraints', 'repo/sprint-contract', '--apply'], root);
+    assert.notEqual(retired.applied, null);
+    assert.equal(existsSync(join(root, 'scripts/check-sprint-evidence.mjs')), false);
+    assert.equal(existsSync(join(root, '.harness/fixtures/sprint-evidence')), false);
+    assert.equal(existsSync(join(root, 'docs/sprints/README.md')), true);
+    assert.equal(existsSync(contractPath), true);
+    assert.equal(readManifest(root).constraints.length, 0);
+    assertCleanAudit(root);
   },
 );
 

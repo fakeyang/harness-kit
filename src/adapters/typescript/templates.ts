@@ -1114,6 +1114,548 @@ const AGENTS_MD_BAD = `# Fixture project
 - Install dependencies: pnpm install
 `;
 
+const SPRINT_EXAMPLE_CONTRACT = `{
+  "version": 1,
+  "id": "example-sprint",
+  "summary": "Example frozen sprint contract and matching passing evaluation.",
+  "userGoals": ["Deliver one frozen sprint with verifiable acceptance evidence."],
+  "scope": ["Implement and verify the frozen sprint acceptance items."],
+  "nonGoals": ["Auto-running commands from the evaluation JSON or proving agent independence."],
+  "acceptance": [
+    {
+      "id": "evidence-complete",
+      "given": "a frozen contract and evaluation pair",
+      "when": "check-sprint-evidence.mjs runs",
+      "then": "schema, hash, acceptance, command, and threshold checks pass",
+      "required": true
+    }
+  ],
+  "thresholds": { "productDepth": 80, "functionality": 80, "visualDesign": 0, "codeQuality": 80 },
+  "drivers": ["cli"],
+  "commands": [["node", "scripts/check-sprint-evidence.mjs"]],
+  "frozen": true
+}`;
+
+const SPRINT_EXAMPLE_EVALUATION = `{
+  "version": 1,
+  "contractId": "example-sprint",
+  "contractSha256": "c6deb73b3e8a8dde42fabac8f1d8c3e54394b06112487fc41807f25eb912eeb3",
+  "commitSha": "0123456789abcdef0123456789abcdef01234567",
+  "dimensions": {
+    "productDepth": { "score": 85, "evidence": ["Contract scope and goals reviewed."] },
+    "functionality": { "score": 85, "evidence": ["Recorded functionality score 85."] },
+    "visualDesign": {
+      "score": null,
+      "evidence": ["Non-visual CLI sprint; visualDesign threshold is 0."]
+    },
+    "codeQuality": { "score": 85, "evidence": ["Code review and tests recorded."] }
+  },
+  "acceptance": [
+    { "id": "evidence-complete", "passed": true, "evidence": ["All acceptance checks passed."] }
+  ],
+  "commandResults": [
+    {
+      "command": ["node", "scripts/check-sprint-evidence.mjs"],
+      "exitCode": 0,
+      "evidence": ["Recorded exit code 0 from local check run."]
+    }
+  ],
+  "passed": true,
+  "unverified": []
+}`;
+
+const SPRINT_GOOD_CONTRACT = `{
+  "version": 1,
+  "id": "fixture-good",
+  "summary": "Positive fixture pair meeting all thresholds.",
+  "userGoals": ["Deliver one frozen sprint with verifiable acceptance evidence."],
+  "scope": ["Implement and verify the frozen sprint acceptance items."],
+  "nonGoals": ["Auto-running commands from the evaluation JSON or proving agent independence."],
+  "acceptance": [
+    {
+      "id": "evidence-complete",
+      "given": "a frozen contract and evaluation pair",
+      "when": "check-sprint-evidence.mjs runs",
+      "then": "schema, hash, acceptance, command, and threshold checks pass",
+      "required": true
+    }
+  ],
+  "thresholds": { "productDepth": 80, "functionality": 80, "visualDesign": 0, "codeQuality": 80 },
+  "drivers": ["cli"],
+  "commands": [["node", "scripts/check-sprint-evidence.mjs"]],
+  "frozen": true
+}`;
+
+const SPRINT_GOOD_EVALUATION = `{
+  "version": 1,
+  "contractId": "fixture-good",
+  "contractSha256": "741fd45578885d48fb588729576c8855ed09e3243d216e0b7441a7f2a48ae7a8",
+  "commitSha": "0123456789abcdef0123456789abcdef01234567",
+  "dimensions": {
+    "productDepth": { "score": 85, "evidence": ["Contract scope and goals reviewed."] },
+    "functionality": { "score": 85, "evidence": ["Recorded functionality score 85."] },
+    "visualDesign": {
+      "score": null,
+      "evidence": ["Non-visual CLI sprint; visualDesign threshold is 0."]
+    },
+    "codeQuality": { "score": 85, "evidence": ["Code review and tests recorded."] }
+  },
+  "acceptance": [
+    { "id": "evidence-complete", "passed": true, "evidence": ["All acceptance checks passed."] }
+  ],
+  "commandResults": [
+    {
+      "command": ["node", "scripts/check-sprint-evidence.mjs"],
+      "exitCode": 0,
+      "evidence": ["Recorded exit code 0 from local check run."]
+    }
+  ],
+  "passed": true,
+  "unverified": []
+}`;
+
+const SPRINT_BAD_CONTRACT = `{
+  "version": 1,
+  "id": "fixture-bad",
+  "summary": "Negative fixture pair failing only the functionality threshold.",
+  "userGoals": ["Deliver one frozen sprint with verifiable acceptance evidence."],
+  "scope": ["Implement and verify the frozen sprint acceptance items."],
+  "nonGoals": ["Auto-running commands from the evaluation JSON or proving agent independence."],
+  "acceptance": [
+    {
+      "id": "evidence-complete",
+      "given": "a frozen contract and evaluation pair",
+      "when": "check-sprint-evidence.mjs runs",
+      "then": "schema, hash, acceptance, command, and threshold checks pass",
+      "required": true
+    }
+  ],
+  "thresholds": { "productDepth": 80, "functionality": 80, "visualDesign": 0, "codeQuality": 80 },
+  "drivers": ["cli"],
+  "commands": [["node", "scripts/check-sprint-evidence.mjs"]],
+  "frozen": true
+}`;
+
+const SPRINT_BAD_EVALUATION = `{
+  "version": 1,
+  "contractId": "fixture-bad",
+  "contractSha256": "68c3bc6fbb5304d745db97f3821ddf5ef09ab454489e5633dfbaf4e429aa9780",
+  "commitSha": "0123456789abcdef0123456789abcdef01234567",
+  "dimensions": {
+    "productDepth": { "score": 85, "evidence": ["Contract scope and goals reviewed."] },
+    "functionality": { "score": 60, "evidence": ["Recorded functionality score 60."] },
+    "visualDesign": {
+      "score": null,
+      "evidence": ["Non-visual CLI sprint; visualDesign threshold is 0."]
+    },
+    "codeQuality": { "score": 85, "evidence": ["Code review and tests recorded."] }
+  },
+  "acceptance": [
+    { "id": "evidence-complete", "passed": true, "evidence": ["All acceptance checks passed."] }
+  ],
+  "commandResults": [
+    {
+      "command": ["node", "scripts/check-sprint-evidence.mjs"],
+      "exitCode": 0,
+      "evidence": ["Recorded exit code 0 from local check run."]
+    }
+  ],
+  "passed": false,
+  "unverified": []
+}`;
+
+const SPRINT_README = `# Sprint contracts and evaluations
+
+\`node scripts/check-sprint-evidence.mjs\` validates frozen sprint contract and evaluation JSON pairs in \`docs/sprints\` by default, or in the directories passed as positional arguments (\`node scripts/check-sprint-evidence.mjs <dir>...\`). It only reads JSON files and computes SHA-256 hashes; it never runs any command from a contract or evaluation file and never runs git.
+
+## Pairing and directory rules
+
+- Each contract file \`<name>.contract.json\` pairs with \`<name>.evaluation.json\` in the same directory (top-level files only; other files such as this README are ignored).
+- A directory with no contract files, a contract missing its evaluation, or an evaluation without its contract (orphan) fails.
+
+## Contract schema (\`<name>.contract.json\`)
+
+- \`version: 1\`, \`id\` matching \`/^[A-Za-z0-9][A-Za-z0-9-]*$/\`, non-blank \`summary\`, non-empty non-blank string arrays \`userGoals\` and \`scope\`, string array \`nonGoals\`, \`frozen: true\`.
+- \`acceptance\`: non-empty array of \`{ id, given, when, then, required }\` with unique non-blank \`id\`, non-blank \`given\`/\`when\`/\`then\`, and boolean \`required\`.
+- \`thresholds\`: \`{ productDepth, functionality, visualDesign, codeQuality }\`, each a finite number in \`0..100\`.
+- \`drivers\`: non-empty array of \`ui\`, \`api\`, \`database\`, \`cli\`, \`code\`.
+- \`commands\`: non-empty array of non-empty arrays of non-blank strings.
+
+## Evaluation schema and pass rules (\`<name>.evaluation.json\`)
+
+- \`version: 1\`, \`contractId\` equal to \`contract.id\`, and \`contractSha256\` equal to the SHA-256 hex digest of the exact raw bytes of the contract file. Editing even one whitespace byte of the contract breaks the hash. After a deliberate contract re-freeze, update \`contractSha256\` to the new file hash (for example with \`shasum -a 256 <name>.contract.json\` or \`sha256sum\`).
+- \`commitSha\` matching \`/^[0-9a-f]{40}$/\`.
+- \`dimensions\`: for each of \`productDepth\`, \`functionality\`, \`visualDesign\`, \`codeQuality\`, an object \`{ score, evidence }\` where \`evidence\` is a non-empty array of non-blank strings. \`score\` must be a number in \`0..100\` (a score equal to the threshold passes), except \`visualDesign.score\` may be \`null\` when \`thresholds.visualDesign === 0\`.
+- \`acceptance\`: array of \`{ id, passed, evidence }\` (\`passed\` boolean, non-blank \`evidence\` array) whose \`id\` multiset matches the contract acceptance ids exactly (missing, extra, or duplicate ids are rejected). Any failed \`required: true\` item blocks; failed optional items do not block.
+- \`commandResults\`: array of \`{ command, exitCode, evidence }\` (\`exitCode\` integer, non-blank \`evidence\` array). The first N items must match \`contract.commands\` (N = length) in exact order and arguments. Extra diagnostic command results are allowed, but every listed result (including extras) must have \`exitCode: 0\`.
+- \`unverified\`: string array; must be empty to pass.
+- \`passed\`: boolean that must equal the computed result: all required acceptance items passed AND all command results exit 0 AND \`unverified\` empty AND every dimension meets its threshold. A valid evaluation with computed failure exits 1 with \`evaluation failed: ...\`; a \`passed\` mismatch also exits 1 with a separate \`passed mismatch\` diagnostic.
+
+## What this check cannot prove
+
+\`commitSha\` is checked for 40-character lowercase hex format only. This script cannot prove that the commit exists or contains the evaluated code, that the declared commands were actually executed, that recorded scores/evidence are truthful, or that Planner, Generator, and Evaluator were independent agents.
+`;
+
+const CHECK_SPRINT_EVIDENCE = `#!/usr/bin/env node
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+const DIMENSIONS = ['productDepth', 'functionality', 'visualDesign', 'codeQuality'];
+const DRIVERS = new Set(['ui', 'api', 'database', 'cli', 'code']);
+const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
+const COMMIT_PATTERN = /^[0-9a-f]{40}$/;
+
+function isRecord(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNonBlank(value) {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isNonBlankList(value) {
+  return Array.isArray(value) && value.length > 0 && value.every(isNonBlank);
+}
+
+function isStringList(value) {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
+function isScore(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100;
+}
+
+function validateContractShape(contract, label, errors) {
+  if (!isRecord(contract)) {
+    errors.push(label + ': contract must be a JSON object');
+    return;
+  }
+  if (contract.version !== 1) errors.push(label + ': version must be 1');
+  if (typeof contract.id !== 'string' || !ID_PATTERN.test(contract.id)) {
+    errors.push(label + ': id must match ' + String(ID_PATTERN));
+  }
+  if (!isNonBlank(contract.summary)) errors.push(label + ': summary must be a non-blank string');
+  if (!isNonBlankList(contract.userGoals)) {
+    errors.push(label + ': userGoals must be a non-empty array of non-blank strings');
+  }
+  if (!isNonBlankList(contract.scope)) {
+    errors.push(label + ': scope must be a non-empty array of non-blank strings');
+  }
+  if (!isStringList(contract.nonGoals)) errors.push(label + ': nonGoals must be a string array');
+
+  if (!Array.isArray(contract.acceptance) || contract.acceptance.length === 0) {
+    errors.push(label + ': acceptance must be a non-empty array');
+  } else {
+    const seen = new Set();
+    for (const item of contract.acceptance) {
+      if (
+        !isRecord(item) ||
+        !isNonBlank(item.id) ||
+        !isNonBlank(item.given) ||
+        !isNonBlank(item.when) ||
+        !isNonBlank(item.then) ||
+        typeof item.required !== 'boolean'
+      ) {
+        errors.push(
+          label + ': acceptance items need non-blank id/given/when/then and boolean required',
+        );
+        continue;
+      }
+      if (seen.has(item.id)) errors.push(label + ': duplicate acceptance id ' + item.id);
+      seen.add(item.id);
+    }
+  }
+
+  if (!isRecord(contract.thresholds)) {
+    errors.push(label + ': thresholds must be an object');
+  } else {
+    for (const dim of DIMENSIONS) {
+      if (!isScore(contract.thresholds[dim])) {
+        errors.push(label + ': thresholds.' + dim + ' must be a finite number in 0..100');
+      }
+    }
+  }
+
+  if (
+    !Array.isArray(contract.drivers) ||
+    contract.drivers.length === 0 ||
+    !contract.drivers.every((driver) => DRIVERS.has(driver))
+  ) {
+    errors.push(label + ': drivers must be a non-empty array of ui, api, database, cli, code');
+  }
+  if (
+    !Array.isArray(contract.commands) ||
+    contract.commands.length === 0 ||
+    !contract.commands.every(isNonBlankList)
+  ) {
+    errors.push(label + ': commands must be a non-empty array of non-blank string arrays');
+  }
+  if (contract.frozen !== true) errors.push(label + ': frozen must be true');
+}
+
+function validateEvaluationShape(evaluation, contract, label, errors) {
+  if (!isRecord(evaluation)) {
+    errors.push(label + ': evaluation must be a JSON object');
+    return;
+  }
+  if (evaluation.version !== 1) errors.push(label + ': version must be 1');
+  if (typeof evaluation.contractId !== 'string' || !ID_PATTERN.test(evaluation.contractId)) {
+    errors.push(label + ': contractId must be a non-empty string matching ' + String(ID_PATTERN));
+  }
+  if (
+    typeof evaluation.contractSha256 !== 'string' ||
+    !/^[0-9a-f]{64}$/.test(evaluation.contractSha256)
+  ) {
+    errors.push(label + ': contractSha256 must be 64 lowercase hex characters');
+  }
+  if (typeof evaluation.commitSha !== 'string' || !COMMIT_PATTERN.test(evaluation.commitSha)) {
+    errors.push(label + ': commitSha must be 40 lowercase hex characters');
+  }
+
+  if (!isRecord(evaluation.dimensions)) {
+    errors.push(label + ': dimensions must be an object');
+  } else {
+    for (const dim of DIMENSIONS) {
+      const entry = evaluation.dimensions[dim];
+      if (!isRecord(entry) || !isNonBlankList(entry.evidence)) {
+        errors.push(label + ': dimensions.' + dim + ' needs a non-empty evidence array');
+        continue;
+      }
+      const visualOptional =
+        dim === 'visualDesign' &&
+        isRecord(contract) &&
+        isRecord(contract.thresholds) &&
+        contract.thresholds.visualDesign === 0;
+      const scoreOk = visualOptional
+        ? entry.score === null || isScore(entry.score)
+        : isScore(entry.score);
+      if (!scoreOk) {
+        errors.push(
+          label +
+            ': dimensions.' +
+            dim +
+            '.score must be a number in 0..100' +
+            (visualOptional ? ' or null' : ''),
+        );
+      }
+    }
+  }
+
+  if (!Array.isArray(evaluation.acceptance)) {
+    errors.push(label + ': evaluation acceptance must be an array');
+  } else {
+    for (const item of evaluation.acceptance) {
+      if (
+        !isRecord(item) ||
+        !isNonBlank(item.id) ||
+        typeof item.passed !== 'boolean' ||
+        !isNonBlankList(item.evidence)
+      ) {
+        errors.push(
+          label + ': evaluation acceptance items need id, boolean passed, and non-blank evidence',
+        );
+      }
+    }
+  }
+
+  if (!Array.isArray(evaluation.commandResults)) {
+    errors.push(label + ': commandResults must be an array');
+  } else {
+    for (const item of evaluation.commandResults) {
+      if (
+        !isRecord(item) ||
+        !isNonBlankList(item.command) ||
+        !Number.isInteger(item.exitCode) ||
+        !isNonBlankList(item.evidence)
+      ) {
+        errors.push(
+          label + ': commandResults items need non-blank command, integer exitCode, and evidence',
+        );
+      }
+    }
+  }
+
+  if (typeof evaluation.passed !== 'boolean') errors.push(label + ': passed must be a boolean');
+  if (!isStringList(evaluation.unverified))
+    errors.push(label + ': unverified must be a string array');
+}
+
+function readJsonWithBytes(path, errors) {
+  try {
+    const bytes = readFileSync(path);
+    return { bytes, value: JSON.parse(bytes.toString('utf8')) };
+  } catch (error) {
+    errors.push(path + ': invalid JSON or unreadable file (' + error.message + ')');
+    return undefined;
+  }
+}
+
+function checkPair(contractPath, evalPath, failures) {
+  const errors = [];
+  const contractFile = readJsonWithBytes(contractPath, errors);
+  const evalFile = readJsonWithBytes(evalPath, errors);
+  if (contractFile === undefined || evalFile === undefined) {
+    failures.push(...errors);
+    return;
+  }
+  const contract = contractFile.value;
+  const evaluation = evalFile.value;
+
+  validateContractShape(contract, contractPath, errors);
+  validateEvaluationShape(evaluation, contract, evalPath, errors);
+  if (errors.length > 0) {
+    failures.push(...errors);
+    return;
+  }
+
+  const actualSha = createHash('sha256').update(contractFile.bytes).digest('hex');
+  if (evaluation.contractSha256 !== actualSha) {
+    errors.push(
+      evalPath +
+        ': contractSha256 mismatch (expected ' +
+        actualSha +
+        ', got ' +
+        evaluation.contractSha256 +
+        ')',
+    );
+  }
+  if (evaluation.contractId !== contract.id) {
+    errors.push(
+      evalPath +
+        ': contractId mismatch (expected ' +
+        contract.id +
+        ', got ' +
+        evaluation.contractId +
+        ')',
+    );
+  }
+
+  const contractIds = new Set(contract.acceptance.map((item) => item.id));
+  const resultCounts = new Map();
+  for (const item of evaluation.acceptance) {
+    resultCounts.set(item.id, (resultCounts.get(item.id) || 0) + 1);
+    if (!contractIds.has(item.id)) {
+      errors.push(evalPath + ': unknown acceptance result id ' + item.id);
+    }
+  }
+  for (const id of contractIds) {
+    const count = resultCounts.get(id) || 0;
+    if (count === 0) errors.push(evalPath + ': missing acceptance result id ' + id);
+    if (count > 1) errors.push(evalPath + ': duplicate acceptance result id ' + id);
+  }
+
+  for (let index = 0; index < contract.commands.length; index += 1) {
+    const actual = evaluation.commandResults[index];
+    if (actual === undefined) {
+      errors.push(evalPath + ': missing commandResults[' + index + '] for contract command');
+    } else if (JSON.stringify(actual.command) !== JSON.stringify(contract.commands[index])) {
+      errors.push(
+        evalPath +
+          ': commandResults[' +
+          index +
+          '] does not match contract.commands[' +
+          index +
+          '] in exact order',
+      );
+    }
+  }
+
+  if (errors.length > 0) {
+    failures.push(...errors);
+    return;
+  }
+
+  const reasons = [];
+  for (const dim of DIMENSIONS) {
+    const score = evaluation.dimensions[dim].score;
+    const threshold = contract.thresholds[dim];
+    if (score !== null && score < threshold) {
+      reasons.push(dim + ' score ' + score + ' below threshold ' + threshold);
+    }
+  }
+  for (const item of contract.acceptance) {
+    if (!item.required) continue;
+    const result = evaluation.acceptance.find((entry) => entry.id === item.id);
+    if (result !== undefined && !result.passed) {
+      reasons.push('required acceptance failed: ' + item.id);
+    }
+  }
+  evaluation.commandResults.forEach((result, index) => {
+    if (result.exitCode !== 0) {
+      reasons.push('commandResults[' + index + '] has non-zero exitCode ' + result.exitCode);
+    }
+  });
+  if (evaluation.unverified.length > 0) {
+    reasons.push('unverified entries present (' + evaluation.unverified.length + ')');
+  }
+
+  const computedPassed = reasons.length === 0;
+  if (evaluation.passed !== computedPassed) {
+    failures.push(
+      evalPath +
+        ': passed mismatch (evaluation.passed=' +
+        evaluation.passed +
+        ', computedPassed=' +
+        computedPassed +
+        ')',
+    );
+  }
+  if (!computedPassed) {
+    failures.push(evalPath + ': evaluation failed: ' + reasons.join('; '));
+  }
+}
+
+function checkDirectory(dir, failures) {
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) {
+    failures.push(dir + ': directory does not exist or is not a directory');
+    return;
+  }
+  const names = readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name)
+    .sort();
+  const contractNames = names.filter((name) => name.endsWith('.contract.json'));
+  const evalNames = names.filter((name) => name.endsWith('.evaluation.json'));
+
+  if (contractNames.length === 0) {
+    failures.push(dir + ': no .contract.json files found');
+    return;
+  }
+
+  const contractSet = new Set(contractNames);
+  const evalSet = new Set(evalNames);
+  for (const contractName of contractNames) {
+    const stem = contractName.slice(0, -'.contract.json'.length);
+    const evalName = stem + '.evaluation.json';
+    if (!evalSet.has(evalName)) {
+      failures.push(dir + ': missing evaluation ' + evalName + ' for ' + contractName);
+      continue;
+    }
+    checkPair(join(dir, contractName), join(dir, evalName), failures);
+  }
+  for (const evalName of evalNames) {
+    const stem = evalName.slice(0, -'.evaluation.json'.length);
+    const expectedContract = stem + '.contract.json';
+    if (!contractSet.has(expectedContract)) {
+      failures.push(dir + ': orphan evaluation ' + evalName + ' without ' + expectedContract);
+    }
+  }
+}
+
+const targets = process.argv.slice(2);
+const directories = targets.length > 0 ? targets : ['docs/sprints'];
+const failures = [];
+for (const dir of directories) {
+  checkDirectory(dir, failures);
+}
+if (failures.length > 0) {
+  for (const failure of failures) console.error(failure);
+  process.exit(1);
+}
+console.log('Sprint evidence checks passed for: ' + directories.join(', '));
+`;
+
 const PR_TEMPLATE = `## Motivation
 
 <!-- Why is this change needed? What problem does it solve? -->
@@ -1667,6 +2209,60 @@ export const typescriptTemplates: readonly TemplateDefinition[] = [
     version: 1,
     description: 'Negative fixture for the AGENTS.md check',
     render: () => AGENTS_MD_BAD,
+  },
+  {
+    id: 'repo/check-sprint-evidence',
+    version: 1,
+    description: 'Zero-dependency sprint contract/evaluation evidence check',
+    render: () => CHECK_SPRINT_EVIDENCE,
+  },
+  {
+    id: 'repo/sprint-readme',
+    version: 1,
+    description: 'Seeded sprint contract/evaluation format and pass rules documentation',
+    render: () => SPRINT_README,
+  },
+  {
+    id: 'repo/sprint-example-contract',
+    version: 1,
+    description: 'Seeded example sprint contract',
+    render: () => `${SPRINT_EXAMPLE_CONTRACT}
+`,
+  },
+  {
+    id: 'repo/sprint-example-evaluation',
+    version: 1,
+    description: 'Seeded example passing sprint evaluation with matching hash',
+    render: () => `${SPRINT_EXAMPLE_EVALUATION}
+`,
+  },
+  {
+    id: 'repo/sprint-fixture-good-contract',
+    version: 1,
+    description: 'Positive sprint contract fixture',
+    render: () => `${SPRINT_GOOD_CONTRACT}
+`,
+  },
+  {
+    id: 'repo/sprint-fixture-good-evaluation',
+    version: 1,
+    description: 'Positive sprint evaluation fixture',
+    render: () => `${SPRINT_GOOD_EVALUATION}
+`,
+  },
+  {
+    id: 'repo/sprint-fixture-bad-contract',
+    version: 1,
+    description: 'Negative sprint contract fixture',
+    render: () => `${SPRINT_BAD_CONTRACT}
+`,
+  },
+  {
+    id: 'repo/sprint-fixture-bad-evaluation',
+    version: 1,
+    description: 'Negative sprint evaluation fixture failing functionality threshold',
+    render: () => `${SPRINT_BAD_EVALUATION}
+`,
   },
   {
     id: 'ts/oxlint',

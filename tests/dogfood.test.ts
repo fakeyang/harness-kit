@@ -65,7 +65,39 @@ const TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
   },
   'repo/agents-md': {
     version: 1,
-    sha256: 'f31846def6f3b6495f4574af7dbff63b6881ff4bd46e3b86450619b686f11e96',
+    sha256: '2ef7131a2682b1954ebcc4584cb6f54832663a848f23d0a2fdde9ff56dcb6fcd',
+  },
+  'repo/check-sprint-evidence': {
+    version: 1,
+    sha256: 'd8d47649d4582fb4a1ca60c460ae5a4c885be2fdb9caaaaaea32fce32c9bb5c2',
+  },
+  'repo/sprint-readme': {
+    version: 1,
+    sha256: '97d1adcd14f44fcdfb5c47a3e2ba90f07a218c0fbf4f42459a5533f1d81e949a',
+  },
+  'repo/sprint-example-contract': {
+    version: 1,
+    sha256: '603a2fb83f00447d1576c77612719dc9a95d8a19c79a4fe4b08ad75c99ddabd6',
+  },
+  'repo/sprint-example-evaluation': {
+    version: 1,
+    sha256: 'f4af6883b8477d3135978096c67c860f1317534ed41bbf6f77d9893b11695122',
+  },
+  'repo/sprint-fixture-good-contract': {
+    version: 1,
+    sha256: '440ab840f0a456e5c47116b52a82f66fe9a3bf37dbea23ad81b23afaf329faed',
+  },
+  'repo/sprint-fixture-good-evaluation': {
+    version: 1,
+    sha256: '55856b61e58291580e76962dd262e1a2ba1d3dee4331d8e6dae03a2a7f498d5d',
+  },
+  'repo/sprint-fixture-bad-contract': {
+    version: 1,
+    sha256: '5856f7a28243387213fc75953a34f3958d8fce64b99744df99d0db239b0a0b45',
+  },
+  'repo/sprint-fixture-bad-evaluation': {
+    version: 1,
+    sha256: '82c1f0429eccbbb94cd4fe0992434149f2a9f4e8b6e3ce9e0a58bb298665c36e',
   },
   'repo/pr-template': {
     version: 1,
@@ -290,7 +322,39 @@ const YARN_BUN_TEMPLATE_PINS: Record<string, { version: number; sha256: string }
   },
   'repo/agents-md': {
     version: 1,
-    sha256: '8b54a56d140fdf389c152e1afdba99f0040e7ff5f029d45cbfcf57fc553a2973',
+    sha256: 'f186928ea6af2b35403906ce39a4fdb73d85924130720f8708e4a321bc606006',
+  },
+  'repo/check-sprint-evidence': {
+    version: 1,
+    sha256: '513c3d296d18f76814297e0c7ab09476c5a7b83719526be2059446f87eed06ee',
+  },
+  'repo/sprint-readme': {
+    version: 1,
+    sha256: '513c13f5bdeacdbfb5faf1d64d883a94c52d809f10cc4d9581a79cfaba32b8b5',
+  },
+  'repo/sprint-example-contract': {
+    version: 1,
+    sha256: 'cc88d4a17ccc0f255deb63026698c0ad7c96d33bd79568d034dcc19da00437cb',
+  },
+  'repo/sprint-example-evaluation': {
+    version: 1,
+    sha256: 'e8db3525bfe8e1f5dc01217366d2091ef62f6830c9b7a4862b61a1c0183981a8',
+  },
+  'repo/sprint-fixture-good-contract': {
+    version: 1,
+    sha256: 'f2e81beed50ef5f5b0949274c82a45e5acc8e44c3561eb9ced230bfc08fec21b',
+  },
+  'repo/sprint-fixture-good-evaluation': {
+    version: 1,
+    sha256: 'd6f4461c9149dbe14cf0088ec75a6ea01ba27e1a6f51c3a25fd08d1d168b7882',
+  },
+  'repo/sprint-fixture-bad-contract': {
+    version: 1,
+    sha256: 'e713f03fc3919fc2a7889284e9781a479bbd3a3415133f208cae0e3926fceaab',
+  },
+  'repo/sprint-fixture-bad-evaluation': {
+    version: 1,
+    sha256: '8570384e49e8499a8b1c187f15eb2bed91c909fa27931dfb26ba9c565cbecead',
   },
   'repo/pr-template': {
     version: 1,
