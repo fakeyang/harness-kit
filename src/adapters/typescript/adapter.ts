@@ -41,24 +41,6 @@ const ISSUE_TEMPLATE_FILES = [
 const DEPENDABOT_FILES = ['.github/dependabot.yml'];
 const PR_AI_DECLARATION_FILES = ['.github/PULL_REQUEST_TEMPLATE/ai-declaration.md'];
 const GITHUB_AGENTS_MD_FILES = ['.github/AGENTS.md'];
-const SPRINT_CONTRACT_FILES = [
-  'scripts/check-sprint-evidence.mjs',
-  'docs/sprints/README.md',
-  'docs/sprints/example.contract.json',
-  'docs/sprints/example.evaluation.json',
-  '.harness/fixtures/sprint-evidence/good/sprint.contract.json',
-  '.harness/fixtures/sprint-evidence/good/sprint.evaluation.json',
-  '.harness/fixtures/sprint-evidence/bad/sprint.contract.json',
-  '.harness/fixtures/sprint-evidence/bad/sprint.evaluation.json',
-];
-const PLAYWRIGHT_EVALUATION_FILES = [
-  'playwright.harness.config.ts',
-  'e2e/example.spec.ts',
-  '.harness/fixtures/playwright/playwright.config.ts',
-  '.harness/fixtures/playwright/server.mjs',
-  '.harness/fixtures/playwright/good.spec.ts',
-  '.harness/fixtures/playwright/bad.spec.ts',
-];
 
 function catalogFor(packageManager: PackageManagerName): ConstraintDefinition[] {
   return [
@@ -417,60 +399,6 @@ function catalogFor(packageManager: PackageManagerName): ConstraintDefinition[] 
       files: [...GITHUB_AGENTS_MD_FILES],
       packages: [],
     },
-    {
-      id: 'repo/sprint-contract',
-      title: 'Verify sprint contract and evaluation evidence',
-      description:
-        'Check frozen sprint contracts and matching evaluation JSON files for hash integrity, thresholds, acceptance coverage, and recorded command exit codes.',
-      category: 'test',
-      stages: [],
-      mode: 'enforce',
-      checkCommand: ['node', 'scripts/check-sprint-evidence.mjs'],
-      remediation:
-        'Reconcile the sprint evaluation with its frozen contract: restore the contract hash, record real command results and evidence, or rework failed dimensions/thresholds.',
-      selftest: {
-        mode: 'fixture',
-        command: ['node', 'scripts/check-sprint-evidence.mjs'],
-        positiveArgs: ['.harness/fixtures/sprint-evidence/good'],
-        negativeArgs: ['.harness/fixtures/sprint-evidence/bad'],
-        negativeMustContain: 'evaluation failed: functionality',
-      },
-      files: [...SPRINT_CONTRACT_FILES],
-      packages: [],
-    },
-    {
-      id: 'ts/playwright-evaluation',
-      title: 'Run Playwright browser evaluation specs',
-      description:
-        'Provide a project-owned Playwright config, starter e2e example, and real-browser positive/negative fixture selftest for browser evaluation evidence.',
-      category: 'test',
-      stages: [],
-      mode: 'enforce',
-      checkCommand: executableCommand(
-        packageManager,
-        'playwright',
-        'test',
-        '--config',
-        'playwright.harness.config.ts',
-      ),
-      remediation:
-        'Start the application at baseURL (or configure webServer) and run the Playwright evaluation specs; investigate real browser failures rather than relaxing assertions.',
-      selftest: {
-        mode: 'fixture',
-        command: executableCommand(
-          packageManager,
-          'playwright',
-          'test',
-          '--config',
-          '.harness/fixtures/playwright/playwright.config.ts',
-        ),
-        positiveArgs: ['.harness/fixtures/playwright/good.spec.ts'],
-        negativeArgs: ['.harness/fixtures/playwright/bad.spec.ts'],
-        negativeMustContain: 'Intentional missing heading',
-      },
-      files: [...PLAYWRIGHT_EVALUATION_FILES],
-      packages: ['@playwright/test'],
-    },
   ];
 }
 
@@ -714,69 +642,6 @@ const ALL_FILES: readonly FileSpec[] = [
     ownership: 'seeded',
   },
   {
-    path: 'scripts/check-sprint-evidence.mjs',
-    templateId: 'repo/check-sprint-evidence',
-    ownership: 'managed',
-    mode: 0o755,
-  },
-  { path: 'docs/sprints/README.md', templateId: 'repo/sprint-readme', ownership: 'seeded' },
-  {
-    path: 'docs/sprints/example.contract.json',
-    templateId: 'repo/sprint-example-contract',
-    ownership: 'seeded',
-  },
-  {
-    path: 'docs/sprints/example.evaluation.json',
-    templateId: 'repo/sprint-example-evaluation',
-    ownership: 'seeded',
-  },
-  {
-    path: '.harness/fixtures/sprint-evidence/good/sprint.contract.json',
-    templateId: 'repo/sprint-fixture-good-contract',
-    ownership: 'managed',
-  },
-  {
-    path: '.harness/fixtures/sprint-evidence/good/sprint.evaluation.json',
-    templateId: 'repo/sprint-fixture-good-evaluation',
-    ownership: 'managed',
-  },
-  {
-    path: '.harness/fixtures/sprint-evidence/bad/sprint.contract.json',
-    templateId: 'repo/sprint-fixture-bad-contract',
-    ownership: 'managed',
-  },
-  {
-    path: '.harness/fixtures/sprint-evidence/bad/sprint.evaluation.json',
-    templateId: 'repo/sprint-fixture-bad-evaluation',
-    ownership: 'managed',
-  },
-  {
-    path: 'playwright.harness.config.ts',
-    templateId: 'ts/playwright-harness-config',
-    ownership: 'seeded',
-  },
-  { path: 'e2e/example.spec.ts', templateId: 'ts/playwright-example-spec', ownership: 'seeded' },
-  {
-    path: '.harness/fixtures/playwright/playwright.config.ts',
-    templateId: 'ts/playwright-fixture-config',
-    ownership: 'managed',
-  },
-  {
-    path: '.harness/fixtures/playwright/server.mjs',
-    templateId: 'ts/playwright-fixture-server',
-    ownership: 'managed',
-  },
-  {
-    path: '.harness/fixtures/playwright/good.spec.ts',
-    templateId: 'ts/playwright-fixture-good',
-    ownership: 'managed',
-  },
-  {
-    path: '.harness/fixtures/playwright/bad.spec.ts',
-    templateId: 'ts/playwright-fixture-bad',
-    ownership: 'managed',
-  },
-  {
     path: RATCHET_WRAPPER_PATH,
     templateId: 'ts/ratchet-wrapper',
     ownership: 'managed',
@@ -793,7 +658,6 @@ const ALL_REQUIRED_PACKAGES = [
   '@types/node',
   'vitest',
   '@vitest/coverage-v8',
-  '@playwright/test',
 ];
 
 function packageManagerForFacts(facts: ProjectFacts): PackageManagerName {

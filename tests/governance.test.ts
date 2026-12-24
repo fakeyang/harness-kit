@@ -115,28 +115,37 @@ test('minimal defaults to seven including repo/agents-md while governance keeps 
   assert.equal(runCommand(root, ['node', 'scripts/check-agents-md.mjs']).exitCode, 0);
   const agentsText = readFileSync(join(root, 'AGENTS.md'), 'utf8');
   assert.equal(agentsText.includes('- ``'), false);
-  assert.equal(agentsText.includes('## Product delivery workflow\n'), true);
+  // Text assertions only verify instructions exist in the template, never that roles behave independently.
+  assert.equal(agentsText.includes('## Delivery principles\n'), true);
+  assert.equal(agentsText.includes('## Product delivery workflow'), false);
   assert.equal(agentsText.includes('## Review workflow'), false);
   for (const phrase of [
     'Planner',
     'Generator',
     'Evaluator',
+    'host AI tool',
+    'unverifiable items must be reported honestly',
+    'Agent creation, communication, and tools belong to the host AI tool',
+    'not agent independence',
+  ]) {
+    assert.equal(agentsText.includes(phrase), true, `expected principle text: ${phrase}`);
+  }
+  for (const protocolDetail of [
     'productDepth',
     'functionality',
     'visualDesign',
     'codeQuality',
     'commit SHA',
-    'git mutations',
+    'unverified',
     '2 rounds',
+    'thresholds',
   ]) {
-    assert.equal(agentsText.includes(phrase), true, `expected instruction phrase: ${phrase}`);
+    assert.equal(
+      agentsText.includes(protocolDetail),
+      false,
+      `protocol detail must be omitted: ${protocolDetail}`,
+    );
   }
-  assert.equal(
-    agentsText.includes(
-      'cannot prove that Planner, Generator, and Evaluator were genuinely independent agents',
-    ),
-    true,
-  );
   assert.ok(agentsText.split('\n').length <= 150);
 
   const prettierConfig = {

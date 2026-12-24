@@ -105,7 +105,7 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
       notices.push({
         kind: 'cleanup-note',
         constraintId: constraint.id,
-        message: `Retired constraint ${constraint.id} is not in the current catalog; only unused stage files are cleaned up automatically.`,
+        message: `Retired constraint ${constraint.id} is not in the current catalog; files with missing templates are untracked and left on disk unchanged (unless protected by a remaining unknown constraint), and other unattributable files are kept conservatively.`,
       });
     } else {
       retiredCatalogDefs.push(def);
@@ -311,7 +311,12 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
       continue;
     }
 
-    const attributable = isStagePath || isWrapper || retiredFilesUnion.has(file.path);
+    const templateMissing = adapter.template(file.templateId) === undefined;
+    const attributable =
+      isStagePath ||
+      isWrapper ||
+      retiredFilesUnion.has(file.path) ||
+      (templateMissing && !hasUnknownRemaining);
     if (!attributable) {
       nextFiles.push({ ...file });
       continue;
@@ -322,6 +327,19 @@ export function planRetire(root: string, options: RetireOptions): RetirePlan {
         kind: 'missing-file',
         path: file.path,
         message: `${file.path} is already absent on disk; removed it from manifest tracking.`,
+      });
+      continue;
+    }
+
+    if (templateMissing) {
+      left.push({
+        path: file.path,
+        reason: 'template is no longer in the adapter; content cannot be verified',
+      });
+      notices.push({
+        kind: 'left-in-place',
+        path: file.path,
+        message: `${file.path} uses missing template ${file.templateId}; left byte-for-byte unchanged on disk and removed from manifest tracking so no unverifiable content is deleted.`,
       });
       continue;
     }
