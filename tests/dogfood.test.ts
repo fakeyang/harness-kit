@@ -63,9 +63,65 @@ const TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
     version: 1,
     sha256: 'af3b4f402d917c985f8d66065a39de6290e16f0f7560abb7021a975b73a7e481',
   },
+  'repo/check-sprint-evidence': {
+    version: 1,
+    sha256: 'd8d47649d4582fb4a1ca60c460ae5a4c885be2fdb9caaaaaea32fce32c9bb5c2',
+  },
+  'repo/sprint-readme': {
+    version: 1,
+    sha256: '97d1adcd14f44fcdfb5c47a3e2ba90f07a218c0fbf4f42459a5533f1d81e949a',
+  },
+  'repo/sprint-example-contract': {
+    version: 1,
+    sha256: '603a2fb83f00447d1576c77612719dc9a95d8a19c79a4fe4b08ad75c99ddabd6',
+  },
+  'repo/sprint-example-evaluation': {
+    version: 1,
+    sha256: 'f4af6883b8477d3135978096c67c860f1317534ed41bbf6f77d9893b11695122',
+  },
+  'repo/sprint-fixture-good-contract': {
+    version: 1,
+    sha256: '440ab840f0a456e5c47116b52a82f66fe9a3bf37dbea23ad81b23afaf329faed',
+  },
+  'repo/sprint-fixture-good-evaluation': {
+    version: 1,
+    sha256: '55856b61e58291580e76962dd262e1a2ba1d3dee4331d8e6dae03a2a7f498d5d',
+  },
+  'repo/sprint-fixture-bad-contract': {
+    version: 1,
+    sha256: '5856f7a28243387213fc75953a34f3958d8fce64b99744df99d0db239b0a0b45',
+  },
+  'repo/sprint-fixture-bad-evaluation': {
+    version: 1,
+    sha256: '82c1f0429eccbbb94cd4fe0992434149f2a9f4e8b6e3ce9e0a58bb298665c36e',
+  },
   'repo/agents-md': {
     version: 1,
-    sha256: '0dde56c0e8bb51c47a738d9ce74ad474edb3d4c47cc589bd380f179dbcfce671',
+    sha256: '90eacc5cbef8859747f45fe966bffa2fd8df1b3e35ba38142f9566d820be95cf',
+  },
+  'ts/playwright-harness-config': {
+    version: 1,
+    sha256: 'b5b02e88507fce3c9b2d988bd1fcb8b7dc2e3d933646ac1e0e2c5c109fd9eb39',
+  },
+  'ts/playwright-example-spec': {
+    version: 1,
+    sha256: '5a4a1781d77bf985c1789aaa5a1e4e0dd7891b7e85b2bd9a84007ad22d58d225',
+  },
+  'ts/playwright-fixture-config': {
+    version: 1,
+    sha256: '6fcc7361d90b17fc2a7dba194d283b653397c670899f8756b4763bd4679bf955',
+  },
+  'ts/playwright-fixture-server': {
+    version: 1,
+    sha256: 'a8edf3438ef6a8515cdd663c24375c006c94ec09f7cfa2d6160069a4e942aa6a',
+  },
+  'ts/playwright-fixture-good': {
+    version: 1,
+    sha256: '02a4f8a740969c6ecac491f4ebd8f7f525c0b2a7d6b13c6cd4e2b95e6cd5d358',
+  },
+  'ts/playwright-fixture-bad': {
+    version: 1,
+    sha256: 'dbfd2e90ff07be49cd597bb8ffeb84ce6417b160f9620dfdf98645b336211b60',
   },
   'repo/pr-template': {
     version: 1,
@@ -288,9 +344,65 @@ const YARN_BUN_TEMPLATE_PINS: Record<string, { version: number; sha256: string }
     version: 1,
     sha256: '0cb790b8efcebcf632619018a9e4f6f1fd4a51b987600693785dfc113df9a1ed',
   },
+  'repo/check-sprint-evidence': {
+    version: 1,
+    sha256: '513c3d296d18f76814297e0c7ab09476c5a7b83719526be2059446f87eed06ee',
+  },
+  'repo/sprint-readme': {
+    version: 1,
+    sha256: '513c13f5bdeacdbfb5faf1d64d883a94c52d809f10cc4d9581a79cfaba32b8b5',
+  },
+  'repo/sprint-example-contract': {
+    version: 1,
+    sha256: 'cc88d4a17ccc0f255deb63026698c0ad7c96d33bd79568d034dcc19da00437cb',
+  },
+  'repo/sprint-example-evaluation': {
+    version: 1,
+    sha256: 'e8db3525bfe8e1f5dc01217366d2091ef62f6830c9b7a4862b61a1c0183981a8',
+  },
+  'repo/sprint-fixture-good-contract': {
+    version: 1,
+    sha256: 'f2e81beed50ef5f5b0949274c82a45e5acc8e44c3561eb9ced230bfc08fec21b',
+  },
+  'repo/sprint-fixture-good-evaluation': {
+    version: 1,
+    sha256: 'd6f4461c9149dbe14cf0088ec75a6ea01ba27e1a6f51c3a25fd08d1d168b7882',
+  },
+  'repo/sprint-fixture-bad-contract': {
+    version: 1,
+    sha256: 'e713f03fc3919fc2a7889284e9781a479bbd3a3415133f208cae0e3926fceaab',
+  },
+  'repo/sprint-fixture-bad-evaluation': {
+    version: 1,
+    sha256: '8570384e49e8499a8b1c187f15eb2bed91c909fa27931dfb26ba9c565cbecead',
+  },
   'repo/agents-md': {
     version: 1,
-    sha256: '83e85b3b028c1b630bd14658acc15d4e2fa6c58bd64d72735bcae3c3c2cbbc83',
+    sha256: '5f786b085d4ac5f96177df3fb871da16d1f026f70d46625597a977cfbb034aa0',
+  },
+  'ts/playwright-harness-config': {
+    version: 1,
+    sha256: '5c316a5d6f43fca14956663c80eadbdd9fd7d3cdb0eedf3e38345758b12aeeae',
+  },
+  'ts/playwright-example-spec': {
+    version: 1,
+    sha256: 'e6bae52aab8265469dee023b044b120a82d2b807fc7983de51bcb807a8f7bc5e',
+  },
+  'ts/playwright-fixture-config': {
+    version: 1,
+    sha256: 'e684a4cf44b89eb568df57a38b1eb7ee46a757822c0d1d75f18996f8436ca623',
+  },
+  'ts/playwright-fixture-server': {
+    version: 1,
+    sha256: '0db5204a71b48b6f11cd4382423ac37da5d050d8c73748754bebe01de3cdb325',
+  },
+  'ts/playwright-fixture-good': {
+    version: 1,
+    sha256: '24611a1fc461adaa813e07978ae6c78e8b326e0dd582671599e15defae3678a4',
+  },
+  'ts/playwright-fixture-bad': {
+    version: 1,
+    sha256: 'c095122468723251001b1d9db2c4127d5a769e1f35b038b3edcd1a473e9dde15',
   },
   'repo/pr-template': {
     version: 1,

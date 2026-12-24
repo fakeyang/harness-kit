@@ -64,12 +64,19 @@ test('add reaches minimal preset, updates shared files without duplicating manif
   const root = makeTypeScriptProject(t);
   initializeProject(root, { constraints: ['ts/test'] });
   const plan = planAdd(root, {
-    constraints: ['ts/lint', 'ts/format', 'ts/typecheck', 'ts/coverage', 'ts/no-empty-catch'],
+    constraints: [
+      'ts/lint',
+      'ts/format',
+      'ts/typecheck',
+      'ts/coverage',
+      'ts/no-empty-catch',
+      'repo/agents-md',
+    ],
   });
   applyAdd(plan);
 
   const manifest = readManifest(root);
-  assert.equal(manifest.constraints.length, 6);
+  assert.equal(manifest.constraints.length, 7);
   assert.equal(manifest.preset, 'minimal');
   assert.equal(manifest.files.filter((file) => file.path === 'vitest.config.ts').length, 1);
   assert.equal(existsSync(join(root, 'vitest.config.ts')), true);
@@ -271,7 +278,7 @@ test('retire deletes only unmodified exclusive managed files, updates hooks/CI, 
   assert.equal(ci.includes('tsc --noEmit'), true);
 
   const manifest = readManifest(root);
-  assert.equal(manifest.constraints.length, 5);
+  assert.equal(manifest.constraints.length, 6);
   assert.equal(
     manifest.constraints.some((c) => c.id === 'ts/lint'),
     false,
