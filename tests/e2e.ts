@@ -1214,6 +1214,33 @@ test(
       );
     }
     assertCleanAudit(root);
+
+    // CJS project without package.json "type": "module"; Chromium was already installed above.
+    const cjsRoot = makeCleanProject(t, 'playwright-evaluation-cjs', 'pnpm@12.6.0');
+    const cjsPkgPath = join(cjsRoot, 'package.json');
+    const cjsPkg = JSON.parse(readFileSync(cjsPkgPath, 'utf8')) as Record<string, unknown>;
+    delete cjsPkg.type;
+    writeFileSync(cjsPkgPath, `${JSON.stringify(cjsPkg, null, 2)}\n`);
+    assert.equal('type' in JSON.parse(readFileSync(cjsPkgPath, 'utf8')), false);
+
+    const cjsInit = cliJson<{ requiredPackages: string[] }>(
+      ['init', '--root', cjsRoot, '--constraints', 'ts/playwright-evaluation', '--no-hooks'],
+      cjsRoot,
+    );
+    assert.deepEqual(cjsInit.requiredPackages, ['@playwright/test']);
+    runOk(['pnpm', 'add', '-D', ...cjsInit.requiredPackages], cjsRoot, 420_000);
+
+    const cjsSelftests = cliJson<SelftestResult[]>(['selftest', '--root', cjsRoot], cjsRoot);
+    assert.equal(cjsSelftests.length, 1);
+    assert.equal(cjsSelftests[0]?.constraintId, 'ts/playwright-evaluation');
+    assert.equal(cjsSelftests[0]?.passed, true, JSON.stringify(cjsSelftests, null, 2));
+    const cjsChecks = cjsSelftests[0]?.checks ?? [];
+    assert.equal(cjsChecks.length, 2);
+    assert.equal(cjsChecks[0]?.exitCode, 0);
+    assert.equal(cjsChecks[0]?.passed, true);
+    assert.equal(cjsChecks[1]?.exitCode !== null && cjsChecks[1]!.exitCode !== 0, true);
+    assert.equal(cjsChecks[1]?.output.includes('Intentional missing heading'), true);
+    assertCleanAudit(cjsRoot);
   },
 );
 

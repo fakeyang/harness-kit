@@ -283,9 +283,18 @@ test('generated config, example, and fixture template contents are offline-clean
   assert.equal(vitestConfig.includes('spec'), false);
 
   const fixtureConfig = readFileSync(join(root, FIXTURE_CONFIG), 'utf8');
-  assert.equal(fixtureConfig.includes('fileURLToPath'), true);
+  assert.equal(fixtureConfig.includes('import.meta'), false);
+  assert.equal(fixtureConfig.includes('__dirname'), false);
+  assert.equal(fixtureConfig.includes('fileURLToPath'), false);
+  assert.equal(fixtureConfig.includes("from 'node:path'"), true);
   assert.equal(
-    fixtureConfig.includes('../../../node_modules/.cache/harness-playwright/fixtures'),
+    fixtureConfig.includes("resolve(process.cwd(), '.harness/fixtures/playwright')"),
+    true,
+  );
+  assert.equal(
+    fixtureConfig.includes(
+      "resolve(process.cwd(), 'node_modules/.cache/harness-playwright/fixtures')",
+    ),
     true,
   );
   assert.equal(fixtureConfig.includes('workers: 1'), true);

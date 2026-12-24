@@ -109,7 +109,7 @@ const TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
   },
   'ts/playwright-fixture-config': {
     version: 1,
-    sha256: '6761e87ad4e36cdbcb0e02ae82efb4c4a4421ebf8ff24e4d56160b6a3ec3a145',
+    sha256: '6fcc7361d90b17fc2a7dba194d283b653397c670899f8756b4763bd4679bf955',
   },
   'ts/playwright-fixture-server': {
     version: 1,
@@ -390,7 +390,7 @@ const YARN_BUN_TEMPLATE_PINS: Record<string, { version: number; sha256: string }
   },
   'ts/playwright-fixture-config': {
     version: 1,
-    sha256: '79d94549733fcc7f3a88c5af38fedece687aa2a30285886d23b8e2337a279298',
+    sha256: 'e684a4cf44b89eb568df57a38b1eb7ee46a757822c0d1d75f18996f8436ca623',
   },
   'ts/playwright-fixture-server': {
     version: 1,

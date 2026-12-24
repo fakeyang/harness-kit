@@ -142,14 +142,12 @@ test('page body is visible at baseURL', async ({ page }) => {
 });
 `;
 
-const PLAYWRIGHT_FIXTURE_CONFIG = `import { fileURLToPath } from 'node:url';
+const PLAYWRIGHT_FIXTURE_CONFIG = `import { resolve } from 'node:path';
 import { defineConfig } from '@playwright/test';
 
-const fixtureDir = fileURLToPath(new URL('./', import.meta.url));
-const serverScript = fileURLToPath(new URL('./server.mjs', import.meta.url));
-const outputDir = fileURLToPath(
-  new URL('../../../node_modules/.cache/harness-playwright/fixtures', import.meta.url),
-);
+const fixtureDir = resolve(process.cwd(), '.harness/fixtures/playwright');
+const serverScript = resolve(fixtureDir, 'server.mjs');
+const outputDir = resolve(process.cwd(), 'node_modules/.cache/harness-playwright/fixtures');
 
 export default defineConfig({
   testDir: fixtureDir,
