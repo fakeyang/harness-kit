@@ -27,6 +27,7 @@
         "."
       ],
       "remediation": "Fix the reported Oxlint findings; do not add a blanket suppression.",
+      "ratchetExtractor": "oxlint",
       "selftest": {
         "mode": "fixture",
         "command": [
@@ -63,6 +64,7 @@
         "."
       ],
       "remediation": "Run the formatter, review the diff, and commit the formatted files.",
+      "ratchetExtractor": "prettier",
       "selftest": {
         "mode": "fixture",
         "command": [
@@ -100,6 +102,7 @@
         "--noEmit"
       ],
       "remediation": "Fix the type error or make the boundary validation explicit.",
+      "ratchetExtractor": "tsc",
       "selftest": {
         "mode": "fixture",
         "command": [
@@ -200,6 +203,7 @@
         "scripts/check-no-empty-catch.mjs"
       ],
       "remediation": "Handle the error, log it, or record why it is safe to ignore.",
+      "ratchetExtractor": "no-empty-catch",
       "selftest": {
         "mode": "fixture",
         "command": [
@@ -426,7 +430,7 @@
     {
       "path": ".github/workflows/ci.yml",
       "templateId": "ts/ci",
-      "templateVersion": 3,
+      "templateVersion": 4,
       "ownership": "managed",
       "sha256": "9d33107c284a877d12ad0e516dc4a9bf71ba6a22fe217877e7e38419d689282d"
     }

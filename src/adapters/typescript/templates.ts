@@ -20,7 +20,7 @@ function packageCommand(
     case 'yarn':
       return ['yarn', binary, ...args];
     case 'bun':
-      return ['bunx', binary, ...args];
+      return ['bunx', '--no-install', binary, ...args];
   }
 }
 
@@ -392,6 +392,12 @@ function pnpmVersion(context: RenderContext): string {
   return '10';
 }
 
+function yarnInstallCommand(context: RenderContext): string {
+  const match = context.packageManagerSpec?.match(/^yarn@(\d+)/);
+  const major = match?.[1] === undefined ? 1 : Number(match[1]);
+  return major >= 2 ? 'yarn install --immutable' : 'yarn install --frozen-lockfile';
+}
+
 function ci(context: RenderContext): string {
   const steps = ciSteps(context);
   const stepsBlock = steps.length > 0 ? `${steps.join('\n')}\n` : '';
@@ -440,9 +446,44 @@ jobs:
 ${stepsBlock}`;
   }
 
-  return `# Harness checks
-# CI generation for ${context.packageManager} projects is not implemented yet.
-`;
+  if (context.packageManager === 'yarn') {
+    return `name: Harness checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+      - run: ${yarnInstallCommand(context)}
+${stepsBlock}`;
+  }
+
+  return `name: Harness checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+${stepsBlock}`;
 }
 
 function agentsMd(context: RenderContext): string {
@@ -1273,7 +1314,7 @@ export const typescriptTemplates: readonly TemplateDefinition[] = [
   },
   {
     id: 'ts/ci',
-    version: 3,
+    version: 4,
     description: 'GitHub Actions harness checks',
     render: (context) => ci(context),
   },

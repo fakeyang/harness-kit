@@ -504,14 +504,7 @@ function packageManagerForFacts(facts: ProjectFacts): PackageManagerName {
     );
   }
 
-  const packageManager = facts.packageManager ?? 'npm';
-  if (packageManager !== 'pnpm' && packageManager !== 'npm') {
-    throw new HarnessError(
-      'unsupported-package-manager',
-      `The first vertical slice supports pnpm and npm; detected ${packageManager}.`,
-    );
-  }
-  return packageManager;
+  return facts.packageManager ?? 'npm';
 }
 
 export const typescriptAdapter: StackAdapter = {

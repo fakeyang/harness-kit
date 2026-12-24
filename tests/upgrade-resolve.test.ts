@@ -204,7 +204,7 @@ test('upgrade defers catalog command changes that cannot be safely wired', (t) =
   );
   assert.equal(
     plan.manifest?.files.find((file) => file.path === '.github/workflows/ci.yml')?.templateVersion,
-    3,
+    typescriptAdapter.template('ts/ci')?.version,
   );
   assert.equal(
     plan.notices.some(
