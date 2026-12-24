@@ -27,6 +27,7 @@
         "."
       ],
       "remediation": "Fix the reported Oxlint findings; do not add a blanket suppression.",
+      "ratchetExtractor": "oxlint",
       "selftest": {
         "mode": "fixture",
         "command": [
@@ -44,8 +45,7 @@
           ".harness/fixtures/lint/bad.ts"
         ],
         "negativeMustContain": "no-debugger"
-      },
-      "ratchetExtractor": "oxlint"
+      }
     },
     {
       "id": "ts/format",
@@ -64,6 +64,7 @@
         "."
       ],
       "remediation": "Run the formatter, review the diff, and commit the formatted files.",
+      "ratchetExtractor": "prettier",
       "selftest": {
         "mode": "fixture",
         "command": [
@@ -83,8 +84,7 @@
           ".harness/fixtures/format/bad.ts"
         ],
         "negativeMustContain": "Code style issues found"
-      },
-      "ratchetExtractor": "prettier"
+      }
     },
     {
       "id": "ts/typecheck",
@@ -102,6 +102,7 @@
         "--noEmit"
       ],
       "remediation": "Fix the type error or make the boundary validation explicit.",
+      "ratchetExtractor": "tsc",
       "selftest": {
         "mode": "fixture",
         "command": [
@@ -118,8 +119,7 @@
           ".harness/fixtures/typecheck/tsconfig.bad.json"
         ],
         "negativeMustContain": "TS2322"
-      },
-      "ratchetExtractor": "tsc"
+      }
     },
     {
       "id": "ts/test",
@@ -203,6 +203,7 @@
         "scripts/check-no-empty-catch.mjs"
       ],
       "remediation": "Handle the error, log it, or record why it is safe to ignore.",
+      "ratchetExtractor": "no-empty-catch",
       "selftest": {
         "mode": "fixture",
         "command": [
@@ -216,8 +217,7 @@
           ".harness/fixtures/no-empty-catch/bad.ts"
         ],
         "negativeMustContain": "empty catch block"
-      },
-      "ratchetExtractor": "no-empty-catch"
+      }
     },
     {
       "id": "repo/agents-md",
@@ -468,7 +468,7 @@
       "templateId": "repo/agents-md",
       "templateVersion": 1,
       "ownership": "seeded",
-      "sha256": "f9c5c4c058d95bcb68484888c40483d480ddb806a352c94b9b6ea2807715767c"
+      "sha256": "cad1d96067bf45daf53227141cdfadd9c62083d1da4168d18b8e1e7be2212f06"
     },
     {
       "path": "scripts/check-agents-md.mjs",

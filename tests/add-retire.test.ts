@@ -18,8 +18,10 @@ import { applyUpgrade, planUpgrade } from '../src/app/upgrade.ts';
 import { initializeProject } from '../src/app/init.ts';
 import { sha256 } from '../src/core/hash.ts';
 import { readManifest } from '../src/core/manifest.ts';
-import test from 'node:test';
-import { hasErrorCode, makeTypeScriptProject } from './helpers.ts';
+import test, { type TestContext } from 'node:test';
+import { typescriptAdapter } from '../src/adapters/typescript/adapter.ts';
+import type { ConstraintDefinition, TemplateDefinition } from '../src/core/types.ts';
+import { hasErrorCode, makeTypeScriptProject, PROJECT_ROOT } from './helpers.ts';
 
 test('add dry-runs, applies constraint subsets with report mode, and preserves existing wiring', (t) => {
   const root = makeTypeScriptProject(t);
@@ -624,4 +626,485 @@ test('retire cleanly re-rendering a pendingMode constraint stage preserves its m
   assert.equal(typecheck?.pendingMode, undefined);
   const audit = auditProject(root);
   assert.equal(audit.summary.errors, 0, JSON.stringify(audit.findings));
+});
+
+interface LegacySeedSpec {
+  id: string;
+  files: Array<{ path: string; templateId: string; ownership: 'seeded' | 'managed' }>;
+  packages?: string[];
+}
+
+function seedViaLegacyAdapter(
+  t: TestContext,
+  root: string,
+  specs: LegacySeedSpec[],
+  keepTemplateIds: ReadonlySet<string> = new Set<string>(),
+): void {
+  const adapter = typescriptAdapter;
+  const origCatalog = adapter.catalogConstraints.bind(adapter);
+  const origBuildPlan = adapter.buildPlan.bind(adapter);
+  const origTemplate = adapter.template.bind(adapter);
+
+  const templates: TemplateDefinition[] = specs.flatMap((spec) =>
+    spec.files.map((file) => ({
+      id: file.templateId,
+      version: 1,
+      description: 'Legacy template for retire regression test',
+      render: () => `legacy template bytes for ${file.path}\n`,
+    })),
+  );
+  const templateById = new Map(templates.map((tpl) => [tpl.id, tpl]));
+  const keptTemplates = templates.filter((tpl) => keepTemplateIds.has(tpl.id));
+
+  const legacyDefs: ConstraintDefinition[] = specs.map((spec) => {
+    const paths = spec.files.map((f) => f.path);
+    return {
+      id: spec.id,
+      title: 'Legacy removed constraint',
+      description: 'Simulates a constraint present in manifest from an older catalog.',
+      category: 'test',
+      stages: [],
+      mode: 'enforce',
+      checkCommand: ['node', paths[0]!],
+      remediation: 'Retire this removed constraint.',
+      selftest: {
+        mode: 'fixture',
+        command: ['node', paths[0]!],
+        positiveArgs: [paths[0]!],
+        negativeArgs: [paths[1]!],
+        negativeMustContain: 'legacy expected failure',
+      },
+      files: paths,
+      packages: spec.packages ?? [],
+    };
+  });
+  const specById = new Map(specs.map((s) => [s.id, s]));
+
+  const restoreAll = (): void => {
+    adapter.catalogConstraints = origCatalog;
+    adapter.buildPlan = origBuildPlan;
+    adapter.template = origTemplate;
+  };
+  t.after(restoreAll);
+
+  adapter.catalogConstraints = (facts) => [...origCatalog(facts), ...legacyDefs];
+  adapter.template = (id) => templateById.get(id) ?? origTemplate(id);
+  adapter.buildPlan = (facts, selection) => {
+    const ids = selection?.constraints ?? [];
+    const selectedSpecs = specs.filter((s) => ids.includes(s.id));
+    if (selectedSpecs.length === 0) return origBuildPlan(facts, selection);
+    const realIds = ids.filter((id) => !specById.has(id));
+    const base =
+      realIds.length > 0
+        ? origBuildPlan(facts, { ...selection, constraints: realIds })
+        : { constraints: [], files: [], requiredPackages: [], preset: 'custom' };
+    const chosenDefs = legacyDefs.filter((d) => selectedSpecs.some((s) => s.id === d.id));
+    const chosenFiles = selectedSpecs.flatMap((s) => s.files).map((f) => ({ ...f }));
+    return {
+      constraints: [...base.constraints, ...chosenDefs],
+      files: [...base.files, ...chosenFiles],
+      requiredPackages: [...base.requiredPackages, ...chosenDefs.flatMap((d) => d.packages)],
+      preset: 'custom',
+    };
+  };
+
+  applyAdd(
+    planAdd(root, {
+      constraints: specs.map((s) => s.id),
+      installHooks: false,
+    }),
+  );
+
+  // Restore real catalog/templates (optionally retaining selected template definitions only).
+  adapter.catalogConstraints = origCatalog;
+  adapter.buildPlan = origBuildPlan;
+  adapter.template = (id) => keptTemplates.find((tpl) => tpl.id === id) ?? origTemplate(id);
+}
+
+const LEGACY_PLAYWRIGHT_FILES = [
+  {
+    path: 'playwright.harness.config.ts',
+    templateId: 'ts/playwright-harness-config',
+    ownership: 'seeded',
+  },
+  { path: 'e2e/example.spec.ts', templateId: 'ts/playwright-example-spec', ownership: 'seeded' },
+  {
+    path: '.harness/fixtures/playwright/playwright.config.ts',
+    templateId: 'ts/playwright-fixture-config',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/playwright/server.mjs',
+    templateId: 'ts/playwright-fixture-server',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/playwright/good.spec.ts',
+    templateId: 'ts/playwright-fixture-good',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/playwright/bad.spec.ts',
+    templateId: 'ts/playwright-fixture-bad',
+    ownership: 'managed',
+  },
+] as const;
+
+function seedLegacyPlaywright(root: string, t: TestContext): Map<string, Buffer> {
+  initializeProject(root, { installHooks: false });
+  seedViaLegacyAdapter(t, root, [
+    {
+      id: 'ts/playwright-evaluation',
+      files: LEGACY_PLAYWRIGHT_FILES.map((f) => ({ ...f })),
+      packages: ['@playwright/test'],
+    },
+  ]);
+  const manifest = readManifest(root);
+  assert.equal(
+    manifest.constraints.some((c) => c.id === 'ts/playwright-evaluation'),
+    true,
+  );
+  assert.equal(manifest.files.length, 34 + LEGACY_PLAYWRIGHT_FILES.length);
+  const bytes = new Map<string, Buffer>();
+  for (const file of LEGACY_PLAYWRIGHT_FILES) {
+    bytes.set(file.path, readFileSync(join(root, file.path)));
+  }
+  return bytes;
+}
+
+test('retire cleans a removed catalog constraint via applyRetire and CLI: untracks missing-template files, keeps bytes, clean audit, exit 0', (t) => {
+  const root = makeTypeScriptProject(t);
+  const beforeBytes = seedLegacyPlaywright(root, t);
+
+  const upgrade = planUpgrade(root);
+  assert.equal(
+    upgrade.notices.some(
+      (n) => n.kind === 'constraint-removed' && n.constraintId === 'ts/playwright-evaluation',
+    ),
+    true,
+  );
+  const auditBefore = auditProject(root);
+  assert.equal(
+    auditBefore.findings.some((f) => f.code === 'template-missing'),
+    true,
+  );
+
+  const dry = planRetire(root, { constraints: ['ts/playwright-evaluation'] });
+  assert.deepEqual(dry.removed, []);
+  assert.deepEqual(dry.removedPackages, []);
+  for (const file of LEGACY_PLAYWRIGHT_FILES) {
+    assert.equal(
+      dry.left.some((l) => l.path === file.path),
+      true,
+      file.path,
+    );
+    assert.equal(
+      dry.changes.some((c) => c.path === file.path),
+      false,
+      `no file change planned for missing-template file ${file.path}`,
+    );
+  }
+
+  const applied = applyRetire(dry);
+  assert.equal(applied.audit.summary.errors, 0, JSON.stringify(applied.audit.findings));
+  assert.equal(applied.audit.summary.warnings, 0);
+  assert.deepEqual(
+    applied.audit.findings.filter(
+      (f) => f.code === 'template-missing' || f.code === 'file-missing',
+    ),
+    [],
+  );
+  const after = readManifest(root);
+  assert.equal(after.preset, 'minimal');
+  assert.equal(after.constraints.length, 7);
+  assert.equal(
+    after.constraints.some((c) => c.id === 'ts/playwright-evaluation'),
+    false,
+  );
+  for (const file of LEGACY_PLAYWRIGHT_FILES) {
+    assert.equal(
+      after.files.some((f) => f.path === file.path),
+      false,
+      `untracked: ${file.path}`,
+    );
+    assert.equal(
+      Buffer.compare(readFileSync(join(root, file.path)), beforeBytes.get(file.path)!) === 0,
+      true,
+      `bytes unchanged on disk: ${file.path}`,
+    );
+  }
+
+  // Real CLI exit code check on a second project seeded through the tool path.
+  const cliRoot = makeTypeScriptProject(t);
+  const cliBytes = seedLegacyPlaywright(cliRoot, t);
+  const cliResult = spawnSync(
+    process.execPath,
+    [
+      join(PROJECT_ROOT, 'src', 'cli', 'main.ts'),
+      'retire',
+      '--root',
+      cliRoot,
+      '--constraints',
+      'ts/playwright-evaluation',
+      '--apply',
+      '--json',
+    ],
+    { cwd: PROJECT_ROOT, encoding: 'utf8' },
+  );
+  assert.equal(cliResult.status, 0, `${cliResult.stdout}\n${cliResult.stderr}`);
+  const cliJson = JSON.parse(cliResult.stdout) as {
+    applied: { audit: { summary: { errors: number } } } | null;
+  };
+  assert.equal(cliJson.applied?.audit.summary.errors, 0);
+  const cliManifest = readManifest(cliRoot);
+  assert.equal(cliManifest.constraints.length, 7);
+  assert.equal(
+    cliManifest.files.some((f) => LEGACY_PLAYWRIGHT_FILES.some((legacy) => legacy.path === f.path)),
+    false,
+  );
+  for (const [path, content] of cliBytes) {
+    assert.equal(Buffer.compare(readFileSync(join(cliRoot, path)), content) === 0, true);
+  }
+});
+
+test('retire missing-template files keeps multiple files on disk, but keeps known-template non-stage files conservatively', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { installHooks: false });
+  const keepTemplateId = 'ts/legacy-still-known-template';
+  seedViaLegacyAdapter(
+    t,
+    root,
+    [
+      {
+        id: 'ts/legacy-unknown-retired',
+        files: [
+          {
+            path: 'docs/legacy-a/one.txt',
+            templateId: 'ts/legacy-missing-one',
+            ownership: 'managed',
+          },
+          {
+            path: 'docs/legacy-a/two.txt',
+            templateId: 'ts/legacy-missing-two',
+            ownership: 'managed',
+          },
+          { path: 'docs/legacy-a/known.txt', templateId: keepTemplateId, ownership: 'managed' },
+        ],
+      },
+    ],
+    new Set([keepTemplateId]),
+  );
+
+  const beforeBytes = new Map(
+    ['docs/legacy-a/one.txt', 'docs/legacy-a/two.txt'].map((p) => [p, readFileSync(join(root, p))]),
+  );
+  const applied = applyRetire(planRetire(root, { constraints: ['ts/legacy-unknown-retired'] }));
+  assert.equal(applied.audit.summary.errors, 0, JSON.stringify(applied.audit.findings));
+  const after = readManifest(root);
+  assert.equal(
+    after.constraints.some((c) => c.id === 'ts/legacy-unknown-retired'),
+    false,
+  );
+
+  for (const [path, content] of beforeBytes) {
+    assert.equal(existsSync(join(root, path)), true, `kept on disk: ${path}`);
+    assert.equal(Buffer.compare(readFileSync(join(root, path)), content) === 0, true);
+    assert.equal(
+      after.files.some((f) => f.path === path),
+      false,
+      `untracked: ${path}`,
+    );
+  }
+  // Non-stage file whose template still exists is kept tracked per original conservative rule.
+  assert.equal(
+    after.files.some((f) => f.path === 'docs/legacy-a/known.txt'),
+    true,
+  );
+  assert.equal(existsSync(join(root, 'docs/legacy-a/known.txt')), true);
+});
+
+test('retire of unknown constraint stays conservative when another unknown constraint remains selected', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { installHooks: false });
+  seedViaLegacyAdapter(t, root, [
+    {
+      id: 'ts/unknown-retired-a',
+      files: [
+        { path: 'docs/unknown-a/a.txt', templateId: 'ts/unknown-tpl-a1', ownership: 'managed' },
+        { path: 'docs/unknown-a/b.txt', templateId: 'ts/unknown-tpl-a2', ownership: 'managed' },
+      ],
+    },
+    {
+      id: 'ts/unknown-remaining-b',
+      files: [
+        { path: 'docs/unknown-b/a.txt', templateId: 'ts/unknown-tpl-b1', ownership: 'managed' },
+        { path: 'docs/unknown-b/b.txt', templateId: 'ts/unknown-tpl-b2', ownership: 'managed' },
+      ],
+    },
+  ]);
+
+  applyRetire(planRetire(root, { constraints: ['ts/unknown-retired-a'] }));
+  const manifest = readManifest(root);
+  assert.equal(
+    manifest.constraints.some((c) => c.id === 'ts/unknown-retired-a'),
+    false,
+  );
+  assert.equal(
+    manifest.constraints.some((c) => c.id === 'ts/unknown-remaining-b'),
+    true,
+  );
+  for (const path of [
+    'docs/unknown-a/a.txt',
+    'docs/unknown-a/b.txt',
+    'docs/unknown-b/a.txt',
+    'docs/unknown-b/b.txt',
+  ]) {
+    assert.equal(existsSync(join(root, path)), true, path);
+    assert.equal(
+      manifest.files.some((f) => f.path === path),
+      true,
+      `conservatively kept tracked while unknown remaining constraint exists: ${path}`,
+    );
+  }
+});
+
+const LEGACY_SPRINT_CONTRACT_FILES = [
+  {
+    path: 'scripts/check-sprint-evidence.mjs',
+    templateId: 'repo/check-sprint-evidence',
+    ownership: 'managed',
+  },
+  { path: 'docs/sprints/README.md', templateId: 'repo/sprint-readme', ownership: 'seeded' },
+  {
+    path: 'docs/sprints/example.contract.json',
+    templateId: 'repo/sprint-example-contract',
+    ownership: 'seeded',
+  },
+  {
+    path: 'docs/sprints/example.evaluation.json',
+    templateId: 'repo/sprint-example-evaluation',
+    ownership: 'seeded',
+  },
+  {
+    path: '.harness/fixtures/sprint-evidence/good/sprint.contract.json',
+    templateId: 'repo/sprint-fixture-good-contract',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/sprint-evidence/good/sprint.evaluation.json',
+    templateId: 'repo/sprint-fixture-good-evaluation',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/sprint-evidence/bad/sprint.contract.json',
+    templateId: 'repo/sprint-fixture-bad-contract',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/sprint-evidence/bad/sprint.evaluation.json',
+    templateId: 'repo/sprint-fixture-bad-evaluation',
+    ownership: 'managed',
+  },
+] as const;
+
+test('simultaneously retiring both removed legacy constraints ts/playwright-evaluation and repo/sprint-contract exits 0 and untracks everything while keeping bytes', (t) => {
+  const seedBoth = (root: string) => {
+    initializeProject(root, { installHooks: false });
+    const baseFilePaths = readManifest(root)
+      .files.map((f) => f.path)
+      .sort();
+    seedViaLegacyAdapter(t, root, [
+      {
+        id: 'ts/playwright-evaluation',
+        files: LEGACY_PLAYWRIGHT_FILES.map((f) => ({ ...f })),
+        packages: ['@playwright/test'],
+      },
+      {
+        id: 'repo/sprint-contract',
+        files: LEGACY_SPRINT_CONTRACT_FILES.map((f) => ({ ...f })),
+      },
+    ]);
+    const allLegacyPaths = [
+      ...LEGACY_PLAYWRIGHT_FILES.map((f) => f.path),
+      ...LEGACY_SPRINT_CONTRACT_FILES.map((f) => f.path),
+    ];
+    const bytes = new Map(allLegacyPaths.map((path) => [path, readFileSync(join(root, path))]));
+    assert.equal(readManifest(root).files.length, baseFilePaths.length + allLegacyPaths.length);
+    return { baseFilePaths, allLegacyPaths, bytes };
+  };
+
+  // Path 1: programmatic applyRetire on both together.
+  const rootA = makeTypeScriptProject(t);
+  const seedA = seedBoth(rootA);
+  const upgradeA = planUpgrade(rootA);
+  for (const id of ['ts/playwright-evaluation', 'repo/sprint-contract']) {
+    assert.equal(
+      upgradeA.notices.some((n) => n.kind === 'constraint-removed' && n.constraintId === id),
+      true,
+    );
+  }
+  const appliedA = applyRetire(
+    planRetire(rootA, { constraints: ['ts/playwright-evaluation', 'repo/sprint-contract'] }),
+  );
+  assert.equal(appliedA.audit.summary.errors, 0, JSON.stringify(appliedA.audit.findings));
+  assert.equal(appliedA.audit.summary.warnings, 0);
+  assert.equal(appliedA.removed.length, 0);
+  assert.deepEqual(appliedA.manifest.constraints.map((c) => c.id).length, 7);
+  assert.equal(appliedA.manifest.preset, 'minimal');
+
+  // Path 2: real CLI retire --apply on both together in one command.
+  const rootB = makeTypeScriptProject(t);
+  const seedB = seedBoth(rootB);
+  const cli = spawnSync(
+    process.execPath,
+    [
+      join(PROJECT_ROOT, 'src', 'cli', 'main.ts'),
+      'retire',
+      '--root',
+      rootB,
+      '--constraints',
+      'repo/sprint-contract,ts/playwright-evaluation',
+      '--apply',
+      '--json',
+    ],
+    { cwd: PROJECT_ROOT, encoding: 'utf8' },
+  );
+  assert.equal(cli.status, 0, `${cli.stdout}\n${cli.stderr}`);
+  const cliOut = JSON.parse(cli.stdout) as {
+    plan: { removedPackages: string[]; left: Array<{ path: string }> };
+    applied: { audit: { summary: { errors: number; warnings: number } } } | null;
+  };
+  assert.deepEqual(cliOut.plan.removedPackages, []);
+  assert.equal(cliOut.applied?.audit.summary.errors, 0);
+  assert.equal(cliOut.applied?.audit.summary.warnings, 0);
+
+  for (const [root, seed] of [
+    [rootA, seedA],
+    [rootB, seedB],
+  ] as const) {
+    const manifest = readManifest(root);
+    assert.equal(manifest.preset, 'minimal');
+    assert.equal(manifest.constraints.length, 7);
+    assert.equal(
+      manifest.constraints.some(
+        (c) => c.id === 'ts/playwright-evaluation' || c.id === 'repo/sprint-contract',
+      ),
+      false,
+    );
+    assert.deepEqual(
+      manifest.files.map((f) => f.path).sort(),
+      seed.baseFilePaths,
+      'tracked files return exactly to the original minimal set',
+    );
+    assert.equal(
+      auditProject(root).findings.some(
+        (f) => f.code === 'template-missing' || f.code === 'file-missing',
+      ),
+      false,
+    );
+    for (const [path, content] of seed.bytes) {
+      assert.equal(existsSync(join(root, path)), true, `leftover kept on disk: ${path}`);
+      assert.equal(Buffer.compare(readFileSync(join(root, path)), content) === 0, true, path);
+    }
+  }
 });
