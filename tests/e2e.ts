@@ -519,6 +519,160 @@ test(
 );
 
 test(
+  'ts/architecture: real AST selftest, ratchet baseline, new-violation blocking, and mode switches',
+  { timeout: 300_000 },
+  (t) => {
+    const root = makeCleanProject(t, 'architecture', 'pnpm@12.6.0');
+    runOk(['git', 'init', '-q'], root);
+    rmSync(join(root, 'src', 'index.test.ts'));
+    mkdirSync(join(root, 'src', 'core'), { recursive: true });
+    mkdirSync(join(root, 'src', 'app'), { recursive: true });
+    writeFileSync(join(root, 'src', 'app', 'index.ts'), 'export const appValue = 1;\n');
+    const legacyPath = join(root, 'src', 'core', 'legacy.ts');
+    writeFileSync(
+      legacyPath,
+      "import { appValue } from '../app/index.ts';\nexport const coreValue = appValue;\n",
+    );
+
+    const init = cliJson<{ requiredPackages: string[] }>(
+      [
+        'init',
+        '--root',
+        root,
+        '--constraints',
+        'ts/architecture,ts/typecheck',
+        '--ratchet',
+        'ts/architecture',
+      ],
+      root,
+    );
+    runOk(['pnpm', 'add', '-D', ...init.requiredPackages], root, 300_000);
+    assertAllSelftestsPass(root, 2);
+
+    const badFixture = run(
+      [
+        'node',
+        'scripts/check-architecture.mjs',
+        '--config',
+        '.harness/fixtures/architecture/fixture.json',
+        '.harness/fixtures/architecture/bad/src',
+      ],
+      root,
+    );
+    assert.equal(badFixture.exitCode, 1);
+    assert.equal(badFixture.stderr.includes('architecture rule "core-is-independent"'), true);
+    assert.equal(badFixture.stderr.match(/architecture rule/g)?.length, 7);
+    assert.equal(
+      badFixture.stderr
+        .trim()
+        .split('\n')
+        .every((line) =>
+          line.includes('forbids .harness/fixtures/architecture/bad/src/app/index.ts'),
+        ),
+      true,
+    );
+
+    const prePushPath = join(root, '.githooks', 'pre-push');
+    assert.notEqual(run([prePushPath], root).exitCode, 0);
+    cliJson(['baseline', '--root', root, '--apply'], root);
+    assertCleanAudit(root);
+    const allowed = run([prePushPath], root);
+    assert.equal(allowed.exitCode, 0, `${allowed.stdout}\n${allowed.stderr}`);
+
+    const extraPath = join(root, 'src', 'core', 'new.ts');
+    writeFileSync(extraPath, "import '../app/index.ts';\n");
+    const blocked = run([prePushPath], root);
+    assert.notEqual(blocked.exitCode, 0);
+    assert.equal(`${blocked.stdout}\n${blocked.stderr}`.includes('new violation'), true);
+    rmSync(extraPath);
+    assert.equal(run([prePushPath], root).exitCode, 0);
+
+    writeFileSync(legacyPath, 'export const coreValue = 1;\n');
+    cliJson(['baseline', '--root', root, '--apply'], root);
+    writeFileSync(
+      legacyPath,
+      "import { appValue } from '../app/index.ts';\nexport const coreValue = appValue;\n",
+    );
+    assert.notEqual(run([prePushPath], root).exitCode, 0);
+
+    cliJson(['upgrade', '--root', root, '--report', 'ts/architecture', '--apply'], root);
+    assert.equal(run([prePushPath], root).exitCode, 0);
+    const reportAudit = cliJson<AuditReport>(['audit', '--root', root], root);
+    assert.equal(
+      reportAudit.findings.some(
+        (finding) => finding.code === 'report-mode' && finding.constraintId === 'ts/architecture',
+      ),
+      true,
+    );
+
+    cliJson(['upgrade', '--root', root, '--enforce', 'ts/architecture', '--apply'], root);
+    assert.notEqual(run([prePushPath], root).exitCode, 0);
+    writeFileSync(legacyPath, 'export const coreValue = 1;\n');
+    assert.equal(run([prePushPath], root).exitCode, 0);
+    assertCleanAudit(root);
+  },
+);
+
+test(
+  'ts/no-explicit-any: real Oxlint selftest, ratchet baseline, and report/enforce switches',
+  { timeout: 240_000 },
+  (t) => {
+    const root = makeCleanProject(t, 'no-explicit-any', 'pnpm@12.6.0');
+    runOk(['git', 'init', '-q'], root);
+    const legacyPath = join(root, 'src', 'legacy-any.ts');
+    writeFileSync(legacyPath, 'export const legacyValue: any = 1;\n');
+
+    const init = cliJson<{ requiredPackages: string[] }>(
+      [
+        'init',
+        '--root',
+        root,
+        '--constraints',
+        'ts/no-explicit-any',
+        '--ratchet',
+        'ts/no-explicit-any',
+      ],
+      root,
+    );
+    assert.deepEqual(init.requiredPackages, ['oxlint']);
+    runOk(['pnpm', 'add', '-D', ...init.requiredPackages], root, 300_000);
+    assertAllSelftestsPass(root, 1);
+    assert.equal(existsSync(join(root, '.oxlintrc.json')), false);
+
+    const preCommitPath = join(root, '.githooks', 'pre-commit');
+    assert.notEqual(run([preCommitPath], root).exitCode, 0);
+    cliJson(['baseline', '--root', root, '--apply'], root);
+    assertCleanAudit(root);
+    const allowed = run([preCommitPath], root);
+    assert.equal(allowed.exitCode, 0, `${allowed.stdout}\n${allowed.stderr}`);
+
+    const extraPath = join(root, 'src', 'new-any.ts');
+    writeFileSync(extraPath, 'export function identity(value: any): any {\n  return value;\n}\n');
+    const blocked = run([preCommitPath], root);
+    assert.notEqual(blocked.exitCode, 0);
+    assert.equal(`${blocked.stdout}\n${blocked.stderr}`.includes('new violation'), true);
+
+    cliJson(['upgrade', '--root', root, '--report', 'ts/no-explicit-any', '--apply'], root);
+    assert.equal(run([preCommitPath], root).exitCode, 0);
+    const reportAudit = cliJson<AuditReport>(['audit', '--root', root], root);
+    assert.equal(
+      reportAudit.findings.some(
+        (finding) =>
+          finding.code === 'report-mode' && finding.constraintId === 'ts/no-explicit-any',
+      ),
+      true,
+    );
+
+    writeFileSync(legacyPath, 'export const legacyValue: unknown = 1;\n');
+    cliJson(['upgrade', '--root', root, '--enforce', 'ts/no-explicit-any', '--apply'], root);
+    assert.notEqual(run([preCommitPath], root).exitCode, 0);
+    rmSync(extraPath);
+    assert.equal(run([preCommitPath], root).exitCode, 0);
+    assertCleanAudit(root);
+  },
+);
+
+test(
   'fresh pnpm project: init subset -> add coverage -> install missing -> selftest -> retire coverage',
   { timeout: 420_000 },
   (t) => {

@@ -79,10 +79,12 @@ Before writing anything, apply checks every path and every hash. It refuses to o
 Generated files are copied into the target project. They are not loaded from the tool at runtime:
 
 - `.oxlintrc.json`;
+- `.oxlintrc-no-explicit-any.json` (only for optional `ts/no-explicit-any`, isolated from shared lint config);
 - `.prettierrc.json` and `.prettierignore`;
 - `vitest.config.ts`;
 - `scripts/check-no-empty-catch.mjs`;
 - `scripts/check-no-unknown-cast.mjs` (only when the optional `ts/no-unknown-cast` constraint is selected);
+- `scripts/check-architecture.mjs` and seeded `.harness/architecture.json` dependency rules (only for optional `ts/architecture`);
 - `.harness/fixtures/...`;
 - `.githooks/pre-commit` and/or `.githooks/pre-push` (only for stages used by the selected constraints);
 - `.github/workflows/ci.yml` (only when selected constraints include the `ci` stage);
@@ -101,7 +103,7 @@ There is no rule interpreter. A constraint is a metadata record plus one of:
 
 Ratchet mode (`mode: "ratchet"`) keeps `checkCommand` as the underlying tool command and renders `node scripts/harness-ratchet.mjs ...` (generated from template `ts/ratchet-wrapper`) into stage files and `audit` expectations. The wrapper runs the underlying command with non-interactive output flags and compares violation fingerprint multisets against `.harness/ratchet-baseline.json` (whose SHA-256 is recorded in `manifest.baseline.sha256`); it fails closed on new violations, missing/unrecorded baselines, signal-terminated or crashing tools (`exitCode === null`, non-zero exit with zero findings, or global `tsc` `error TS...` lines), and its `parseViolations` twin in `src/core/ratchet.ts` shares identical extraction/hashing logic. Baseline capture and shrink-only updates are an application use case in `src/app/baseline.ts` (`planBaseline`/`applyBaseline`) that runs tools via `runCommand` and applies writes through `applyChangeSet` (`command: 'baseline'`), never by writing files directly. Recorded baselines are never re-captured (missing/invalid/modified baselines must be restored from version control), and leaving ratchet entirely removes `manifest.baseline` from the manifest.
 
-For example, "no empty catch" is metadata plus a TypeScript-compiler-API script plus fixture files. "Type checking" is metadata plus a command that invokes `tsc --noEmit`. The metadata exists so the tool can audit wiring, self-tests, ownership, and retirement; it does not execute arbitrary rule logic.
+For example, "no empty catch" is metadata plus a TypeScript-compiler-API script plus fixture files. `ts/architecture` uses the same compiler-API pattern with project-owned seeded dependency rules, and its `architecture` ratchet extractor fingerprints file/rule/normalized-imported-target without line numbers. "Type checking" is metadata plus a command that invokes `tsc --noEmit`. The metadata exists so the tool can audit wiring, self-tests, ownership, and retirement; it does not execute arbitrary rule logic.
 
 ## Agent entry points
 

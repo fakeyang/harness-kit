@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { resolveInsideRoot } from './paths.ts';
-import { isRatchetExtractor } from './ratchet.ts';
+import { isRatchetExtractor, RATCHET_EXTRACTORS } from './ratchet.ts';
 import { MANIFEST_PATH, MANIFEST_SCHEMA_VERSION, TOOL_NAME, TOOL_VERSION } from './types.ts';
 import type {
   ManifestConstraint,
@@ -170,7 +170,7 @@ function validateConstraint(value: unknown): ManifestConstraint {
   if (value.ratchetExtractor !== undefined && !isRatchetExtractor(value.ratchetExtractor)) {
     throw new HarnessError(
       'manifest-invalid',
-      `Constraint ratchetExtractor must be one of: ${['oxlint', 'prettier', 'tsc', 'no-empty-catch'].join(', ')}.`,
+      `Constraint ratchetExtractor must be one of: ${RATCHET_EXTRACTORS.join(', ')}.`,
     );
   }
 

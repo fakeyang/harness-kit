@@ -13,6 +13,7 @@ export const RATCHET_EXTRACTORS: readonly RatchetExtractor[] = [
   'prettier',
   'tsc',
   'no-empty-catch',
+  'architecture',
 ];
 
 export interface RatchetBaselineEntry {
@@ -47,6 +48,23 @@ function normalizeRelPath(root: string, file: string): string {
 
 function collapseWhitespace(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
+}
+
+function escapeDiagnosticLabel(value: string): string {
+  return value.replace(
+    /[\r\n\u2028\u2029]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
+}
+
+function unescapeDiagnosticField(value: string): string | undefined {
+  if (/[\r\n\u2028\u2029]/.test(value)) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(`"${value}"`);
+    return typeof parsed === 'string' ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function ratchetExtractorCommand(
@@ -213,6 +231,39 @@ export function parseViolations(
       }
     }
     flush();
+    if (result.exitCode !== 0 && items.length === 0) return crash();
+    return items;
+  }
+
+  if (extractor === 'architecture') {
+    const lines = `${result.stdout}\n${result.stderr}`.split(/\r?\n/);
+    const items: ParsedViolation[] = [];
+    for (const line of lines) {
+      if (line.length === 0) continue;
+      const match = line.match(/^(.+):(\d+):(\d+): architecture rule "([^"]+)" forbids (.+)$/);
+      if (match === null) {
+        if (line.includes('architecture rule')) return crash();
+        continue;
+      }
+      const rawFile = unescapeDiagnosticField(match[1] ?? '');
+      const rule = unescapeDiagnosticField(match[4] ?? '');
+      const detail = unescapeDiagnosticField(match[5] ?? '');
+      if (
+        rawFile === undefined ||
+        rule === undefined ||
+        detail === undefined ||
+        !/^[a-z0-9][a-z0-9-]*$/.test(rule) ||
+        detail.length === 0
+      ) {
+        return crash();
+      }
+      const file = rawFile;
+      if (file.length === 0) return crash();
+      items.push({
+        hash: sha256(`${file}\0architecture\0${rule}\0${detail}`),
+        label: `${escapeDiagnosticLabel(file)}:${match[2]}:${match[3]}: architecture rule "${rule}" forbids ${escapeDiagnosticLabel(detail)}`,
+      });
+    }
     if (result.exitCode !== 0 && items.length === 0) return crash();
     return items;
   }
