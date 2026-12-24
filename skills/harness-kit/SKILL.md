@@ -13,7 +13,7 @@ The tool is deterministic. You provide design judgment and conversation; the CLI
 
 Locate the CLI in this order and use one resolved command form consistently for the session:
 
-1. Project-local binary in the target project: `pnpm exec harness-kit` (pnpm projects) or `npx --no-install harness-kit` (npm projects).
+1. Project-local binary in the target project: `pnpm exec harness-kit` (pnpm projects) or `npx --no-install harness-kit` (npm projects). For yarn or bun projects use `node_modules/.bin/harness-kit` (after the owner installs the package).
 2. Global `harness-kit` on `PATH` (check with `command -v harness-kit`).
 3. If neither exists, tell the user the CLI is missing and ask how to install it; do not silently install global packages. Until the package is published to npm, a local checkout can be installed globally with `pnpm install && pnpm run build` followed by `npm install -g .` from the checkout root (npm links the checkout without running `prepack`, so `dist/` must be built first and the checkout kept in place). Once published, `npm install -g harness-kit` (global) or `pnpm add -D harness-kit` (project devDependency) work. Inside a harness-kit checkout you can also run `node src/cli/main.ts` (Node >=22.18) or `node dist/cli/main.js` (after `pnpm run build`) directly.
 
@@ -88,7 +88,7 @@ Useful flags on other commands: `--path` (with `resolve`, limit to specific side
 - Do not claim a check is verified because it exists. Run `selftest` and report the result.
 - Do not silently install packages. Show the install command and ask.
 - Do not use the tool to hide a quality problem behind a threshold change. Record the reason and owner for any threshold change.
-- The first vertical slice supports `pnpm` and `npm`. If the project uses another package manager, report the limitation rather than guessing.
+- The TypeScript adapter supports `pnpm`, `npm`, `yarn`, and `bun`. Command prefixes fail fast on missing binaries: `pnpm exec`, `npx --no-install`, `yarn <bin>` (local binary, no auto-download), and `bunx --no-install`. CI install steps: yarn runs `corepack enable` then `yarn install --immutable` (`--frozen-lockfile` for Yarn 1 or missing `packageManager` spec); bun runs `oven-sh/setup-bun@v2` then `bun install --frozen-lockfile`. For Yarn Berry (`yarn@>=2`), tell the owner to use `nodeLinker: node-modules` in `.yarnrc.yml` (generated hook steps run bare `node scripts/...`, which does not load Yarn PnP).
 - The first TypeScript slice pins TypeScript 6 for its compiler-API check. Do not silently replace it with TypeScript 7 without updating that check.
 
 ## Design principles

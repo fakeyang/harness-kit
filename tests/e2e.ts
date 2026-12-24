@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { type TestContext } from 'node:test';
 import { manifestText, readManifest, validateManifest } from '../src/core/manifest.ts';
@@ -18,12 +18,18 @@ interface RunResult {
   stderr: string;
 }
 
-function run(command: string[], cwd: string, timeoutMs = 180_000): RunResult {
+function run(
+  command: string[],
+  cwd: string,
+  timeoutMs = 180_000,
+  env?: NodeJS.ProcessEnv,
+): RunResult {
   const result = spawnSync(command[0] ?? '', command.slice(1), {
     cwd,
     encoding: 'utf8',
     timeout: timeoutMs,
     windowsHide: true,
+    ...(env === undefined ? {} : { env }),
   });
   return {
     exitCode: result.status,
@@ -32,8 +38,13 @@ function run(command: string[], cwd: string, timeoutMs = 180_000): RunResult {
   };
 }
 
-function runOk(command: string[], cwd: string, timeoutMs?: number): RunResult {
-  const result = run(command, cwd, timeoutMs);
+function runOk(
+  command: string[],
+  cwd: string,
+  timeoutMs?: number,
+  env?: NodeJS.ProcessEnv,
+): RunResult {
+  const result = run(command, cwd, timeoutMs, env);
   assert.equal(
     result.exitCode,
     0,
@@ -42,8 +53,8 @@ function runOk(command: string[], cwd: string, timeoutMs?: number): RunResult {
   return result;
 }
 
-function cliJson<T>(args: string[], cwd: string): T {
-  const result = runOk([process.execPath, CLI_PATH, ...args, '--json'], cwd, 120_000);
+function cliJson<T>(args: string[], cwd: string, env?: NodeJS.ProcessEnv): T {
+  const result = runOk([process.execPath, CLI_PATH, ...args, '--json'], cwd, 120_000, env);
   return JSON.parse(result.stdout) as T;
 }
 
@@ -77,8 +88,8 @@ function makeCleanProject(t: TestContext, name: string, packageManagerField?: st
   return root;
 }
 
-function assertCleanAudit(root: string): void {
-  const report = cliJson<AuditReport>(['audit', '--root', root], root);
+function assertCleanAudit(root: string, env?: NodeJS.ProcessEnv): void {
+  const report = cliJson<AuditReport>(['audit', '--root', root], root, env);
   assert.equal(report.summary.errors, 0, JSON.stringify(report.findings, null, 2));
   assert.equal(report.summary.warnings, 0, JSON.stringify(report.findings, null, 2));
 }
@@ -87,8 +98,9 @@ function assertAllSelftestsPass(
   root: string,
   expectedCount: number,
   allowedModes: readonly string[] = ['fixture'],
+  env?: NodeJS.ProcessEnv,
 ): void {
-  const results = cliJson<SelftestResult[]>(['selftest', '--root', root], root);
+  const results = cliJson<SelftestResult[]>(['selftest', '--root', root], root, env);
   const failed = results.filter((result) => !result.passed);
   assert.equal(results.length, expectedCount);
   assert.equal(failed.length, 0, JSON.stringify(failed, null, 2));
@@ -193,6 +205,120 @@ for (const scenario of [
         }
       }
       assertCleanAudit(root);
+    },
+  );
+}
+
+for (const scenario of [
+  {
+    name: 'yarn',
+    packageManagerField: 'yarn@4.19.0',
+    bootstrapPkg: '@yarnpkg/cli-dist@4.19.0',
+    addArgs: ['yarn', 'add', '-D'],
+    frozenInstall: ['yarn', 'install', '--immutable'],
+    lockFile: 'yarn.lock',
+  },
+  {
+    name: 'bun',
+    packageManagerField: 'bun@1.5.0',
+    bootstrapPkg: 'bun@1.5.0',
+    addArgs: ['bun', 'add', '-d'],
+    frozenInstall: ['bun', 'install', '--frozen-lockfile'],
+    lockFile: 'bun.lock',
+  },
+]) {
+  test(
+    `fresh ${scenario.name} project: bootstrap PM -> init subset -> real install -> selftest/hooks/audit`,
+    { timeout: 420_000 },
+    (t) => {
+      const toolsDir = mkdtempSync(join(tmpdir(), `harness-kit-pmbin-${scenario.name}-`));
+      t.after(() => rmSync(toolsDir, { recursive: true, force: true }));
+      runOk(
+        [
+          'npm',
+          'install',
+          '--prefix',
+          toolsDir,
+          '--no-save',
+          '--no-audit',
+          '--no-fund',
+          scenario.bootstrapPkg,
+        ],
+        PROJECT_ROOT,
+        300_000,
+      );
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        PATH: `${join(toolsDir, 'node_modules', '.bin')}${delimiter}${process.env.PATH ?? ''}`,
+      };
+
+      const root = makeCleanProject(t, scenario.name, scenario.packageManagerField);
+      rmSync(join(root, 'src', 'index.test.ts'));
+      writeFileSync(join(root, '.gitignore'), 'node_modules\ndist\ncoverage\n.yarn/\n');
+      if (scenario.name === 'yarn') {
+        writeFileSync(join(root, '.yarnrc.yml'), 'nodeLinker: node-modules\n');
+      }
+      runOk(['git', 'init', '-q'], root);
+
+      const init = cliJson<{ requiredPackages: string[]; installCommand: string | null }>(
+        ['init', '--root', root, '--constraints', 'ts/lint,ts/typecheck', '--json'],
+        root,
+        env,
+      );
+      assert.equal(readManifest(root).project.packageManager, scenario.name);
+      assert.equal(typeof init.installCommand, 'string');
+
+      runOk([...scenario.addArgs, ...init.requiredPackages], root, 300_000, env);
+      assert.ok(
+        existsSync(join(root, scenario.lockFile)),
+        `expected ${scenario.lockFile} to exist`,
+      );
+      runOk(scenario.frozenInstall, root, 300_000, env);
+
+      const manifest = readManifest(root);
+      for (const constraint of manifest.constraints) {
+        if (scenario.name === 'yarn') {
+          assert.deepEqual(constraint.checkCommand.slice(0, 2), [
+            'yarn',
+            constraint.checkCommand[1],
+          ]);
+        } else {
+          assert.deepEqual(constraint.checkCommand.slice(0, 2), ['bunx', '--no-install']);
+          assert.equal(typeof constraint.checkCommand[2], 'string');
+        }
+      }
+
+      const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
+      if (scenario.name === 'yarn') {
+        assert.equal(ci.includes('- run: yarn install --immutable\n'), true);
+        assert.equal(ci.includes('corepack enable\n'), true);
+      } else {
+        assert.equal(ci.includes('uses: oven-sh/setup-bun@v2\n'), true);
+        assert.equal(ci.includes('- run: bun install --frozen-lockfile\n'), true);
+      }
+
+      assertAllSelftestsPass(root, 2, ['fixture'], env);
+      assertCleanAudit(root, env);
+
+      const preCommitPath = join(root, '.githooks', 'pre-commit');
+      const prePushPath = join(root, '.githooks', 'pre-push');
+      const preCommitOk = run([preCommitPath], root, 120_000, env);
+      assert.equal(preCommitOk.exitCode, 0, preCommitOk.stdout + preCommitOk.stderr);
+      const prePushOk = run([prePushPath], root, 120_000, env);
+      assert.equal(prePushOk.exitCode, 0, prePushOk.stdout + prePushOk.stderr);
+
+      const badFile = join(root, 'src', 'hook-bad.ts');
+      writeFileSync(badFile, 'debugger;\nexport const bad = 1;\n');
+      const blockedCommit = run([preCommitPath], root, 120_000, env);
+      assert.notEqual(blockedCommit.exitCode, 0);
+      assert.equal(
+        `${blockedCommit.stdout}\n${blockedCommit.stderr}`.includes('debugger'),
+        true,
+        `expected real oxlint debugger diagnostic, got:\n${blockedCommit.stdout}\n${blockedCommit.stderr}`,
+      );
+      rmSync(badFile);
+      assert.equal(run([preCommitPath], root, 120_000, env).exitCode, 0);
+      assertCleanAudit(root, env);
     },
   );
 }

@@ -184,7 +184,7 @@ const TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
     sha256: '3b1a57a9a032eaa8ba9d09cfa0d45d2c57cf09aa621cda7febefe4543fe5163a',
   },
   'ts/ci': {
-    version: 3,
+    version: 4,
     sha256: 'ee58510deba40511b202fb37be306674d1bb1176b88774ebb6121642110c477c',
   },
 };
