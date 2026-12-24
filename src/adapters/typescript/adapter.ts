@@ -182,6 +182,43 @@ function catalogFor(packageManager: PackageManagerName): ConstraintDefinition[] 
       packages: ['vitest', '@vitest/coverage-v8'],
     },
     {
+      id: 'ts/no-explicit-any',
+      title: 'Forbid explicit any types',
+      description:
+        'Use a dedicated Oxlint config to reject explicit any without changing shared lint rules.',
+      category: 'lint',
+      stages: ['pre-commit', 'ci'],
+      mode: 'enforce',
+      checkCommand: executableCommand(
+        packageManager,
+        'oxlint',
+        '--config',
+        '.oxlintrc-no-explicit-any.json',
+        '.',
+      ),
+      remediation: 'Replace any with unknown, a generic, or a validated domain type.',
+      selftest: {
+        mode: 'fixture',
+        command: executableCommand(
+          packageManager,
+          'oxlint',
+          '--config',
+          '.oxlintrc-no-explicit-any.json',
+          '--no-ignore=config',
+        ),
+        positiveArgs: ['.harness/fixtures/no-explicit-any/good.ts'],
+        negativeArgs: ['.harness/fixtures/no-explicit-any/bad.ts'],
+        negativeMustContain: 'typescript(no-explicit-any)',
+      },
+      files: [
+        '.oxlintrc-no-explicit-any.json',
+        '.harness/fixtures/no-explicit-any/good.ts',
+        '.harness/fixtures/no-explicit-any/bad.ts',
+      ],
+      packages: ['oxlint'],
+      ratchetExtractor: 'oxlint',
+    },
+    {
       id: 'ts/no-empty-catch',
       title: 'Forbid empty catch blocks',
       description:
@@ -230,6 +267,40 @@ function catalogFor(packageManager: PackageManagerName): ConstraintDefinition[] 
         '.harness/fixtures/no-unknown-cast/bad.ts',
       ],
       packages: ['typescript@^6.0.3'],
+    },
+    {
+      id: 'ts/architecture',
+      title: 'Enforce dependency direction',
+      description: 'Check relative TypeScript imports against project-owned layer rules.',
+      category: 'architecture',
+      stages: ['pre-push', 'ci'],
+      mode: 'enforce',
+      checkCommand: ['node', 'scripts/check-architecture.mjs'],
+      remediation:
+        'Move shared code to an allowed layer or update .harness/architecture.json deliberately.',
+      selftest: {
+        mode: 'fixture',
+        command: [
+          'node',
+          'scripts/check-architecture.mjs',
+          '--config',
+          '.harness/fixtures/architecture/fixture.json',
+        ],
+        positiveArgs: ['.harness/fixtures/architecture/good/src'],
+        negativeArgs: ['.harness/fixtures/architecture/bad/src'],
+        negativeMustContain: 'architecture rule "core-is-independent"',
+      },
+      files: [
+        '.harness/architecture.json',
+        'scripts/check-architecture.mjs',
+        '.harness/fixtures/architecture/fixture.json',
+        '.harness/fixtures/architecture/good/src/core/index.ts',
+        '.harness/fixtures/architecture/good/src/app/index.ts',
+        '.harness/fixtures/architecture/bad/src/core/index.ts',
+        '.harness/fixtures/architecture/bad/src/app/index.ts',
+      ],
+      packages: ['typescript@^6.0.3'],
+      ratchetExtractor: 'architecture',
     },
     {
       id: 'repo/agents-md',
@@ -337,6 +408,21 @@ const ALL_FILES: readonly FileSpec[] = [
   { path: 'tsconfig.json', templateId: 'ts/tsconfig', ownership: 'seeded' },
   { path: 'vitest.config.ts', templateId: 'ts/vitest', ownership: 'managed' },
   {
+    path: '.oxlintrc-no-explicit-any.json',
+    templateId: 'ts/no-explicit-any-config',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/no-explicit-any/good.ts',
+    templateId: 'ts/no-explicit-any-good',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/no-explicit-any/bad.ts',
+    templateId: 'ts/no-explicit-any-bad',
+    ownership: 'managed',
+  },
+  {
     path: 'scripts/check-no-empty-catch.mjs',
     templateId: 'ts/no-empty-catch',
     ownership: 'managed',
@@ -366,6 +452,42 @@ const ALL_FILES: readonly FileSpec[] = [
   {
     path: '.harness/fixtures/no-unknown-cast/bad.ts',
     templateId: 'ts/no-unknown-cast-bad',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/architecture.json',
+    templateId: 'ts/architecture-config',
+    ownership: 'seeded',
+  },
+  {
+    path: 'scripts/check-architecture.mjs',
+    templateId: 'ts/architecture',
+    ownership: 'managed',
+    mode: 0o755,
+  },
+  {
+    path: '.harness/fixtures/architecture/fixture.json',
+    templateId: 'ts/architecture-fixture-config',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/architecture/good/src/core/index.ts',
+    templateId: 'ts/architecture-good-core',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/architecture/good/src/app/index.ts',
+    templateId: 'ts/architecture-good-app',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/architecture/bad/src/core/index.ts',
+    templateId: 'ts/architecture-bad-core',
+    ownership: 'managed',
+  },
+  {
+    path: '.harness/fixtures/architecture/bad/src/app/index.ts',
+    templateId: 'ts/architecture-bad-app',
     ownership: 'managed',
   },
   {

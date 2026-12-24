@@ -21,7 +21,7 @@ export type ConstraintCategory =
 
 export type ConstraintStage = 'pre-commit' | 'pre-push' | 'ci';
 export type ConstraintMode = 'report' | 'ratchet' | 'enforce';
-export type RatchetExtractor = 'oxlint' | 'prettier' | 'tsc' | 'no-empty-catch';
+export type RatchetExtractor = 'oxlint' | 'prettier' | 'tsc' | 'no-empty-catch' | 'architecture';
 export type SelftestMode = 'smoke' | 'fixture' | 'file';
 export type StackName = 'typescript-node' | 'python' | 'unknown';
 export type PackageManagerName = 'pnpm' | 'npm' | 'yarn' | 'bun';

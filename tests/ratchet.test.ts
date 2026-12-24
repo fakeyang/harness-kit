@@ -161,7 +161,13 @@ test('ratchet parsers extract stable multiset fingerprints and fail closed on to
     (error: unknown) => hasErrorCode(error, 'ratchet-tool-failed'),
   );
 
-  for (const extractor of ['oxlint', 'prettier', 'tsc', 'no-empty-catch'] as const) {
+  for (const extractor of [
+    'oxlint',
+    'prettier',
+    'tsc',
+    'no-empty-catch',
+    'architecture',
+  ] as const) {
     assert.throws(
       () => parseViolations(extractor, { exitCode: null, stdout: '', stderr: '' }, root),
       (error: unknown) => hasErrorCode(error, 'ratchet-tool-failed'),
@@ -186,6 +192,35 @@ test('ratchet parsers extract stable multiset fingerprints and fail closed on to
     (error: unknown) => hasErrorCode(error, 'ratchet-tool-failed'),
   );
 
+  const architectureLine =
+    'src/core/a.ts:3:5: architecture rule "core-is-independent" forbids src/app/index.ts\n';
+  const architectureItems = parseViolations(
+    'architecture',
+    { exitCode: 1, stdout: '', stderr: architectureLine },
+    root,
+  );
+  assert.equal(architectureItems.length, 1);
+  assert.equal(architectureItems[0]?.label.includes('src/core/a.ts:3:5'), true);
+  const movedArchitectureItems = parseViolations(
+    'architecture',
+    {
+      exitCode: 1,
+      stdout: '',
+      stderr: architectureLine.replace('src/core/a.ts:3:5', 'src/core/a.ts:30:8'),
+    },
+    root,
+  );
+  assert.equal(architectureItems[0]?.hash, movedArchitectureItems[0]?.hash);
+  assert.throws(
+    () =>
+      parseViolations(
+        'architecture',
+        { exitCode: 1, stdout: '', stderr: 'architecture: Cannot read config' },
+        root,
+      ),
+    (error: unknown) => hasErrorCode(error, 'ratchet-tool-failed'),
+  );
+
   const cmp = compareFingerprints(['A', 'C'], ['A', 'B', 'A']);
   assert.deepEqual(cmp.addedHashes, ['C']);
   assert.equal(cmp.removedCount, 2);
@@ -196,6 +231,101 @@ test('ratchet parsers extract stable multiset fingerprints and fail closed on to
     removedCount: 0,
     passed: true,
   });
+});
+
+test('architecture ratchet hashes normalized imported targets without whitespace collisions and fails closed on bad lines', () => {
+  const root = '/tmp/project';
+  const line = (file: string, target: string, position = '3:5'): string =>
+    `${file}:${position}: architecture rule "core-is-independent" forbids ${target}\n`;
+  const escapeField = (value: string): string =>
+    JSON.stringify(value)
+      .slice(1, -1)
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029');
+
+  const movedA = parseViolations(
+    'architecture',
+    { exitCode: 1, stdout: '', stderr: line('src/core/a.ts', 'src/app/index.ts', '3:5') },
+    root,
+  );
+  const movedB = parseViolations(
+    'architecture',
+    { exitCode: 1, stdout: '', stderr: line('src/core/a.ts', 'src/app/index.ts', '40:9') },
+    root,
+  );
+  assert.equal(movedA[0]?.hash, movedB[0]?.hash);
+  assert.notEqual(movedA[0]?.label, movedB[0]?.label);
+
+  const targets = [
+    'src/app/a b.ts',
+    'src/app/a  b.ts',
+    'src/app/a\tb.ts',
+    'src/app/a\nb.ts',
+    'src/app/a\\nb.ts',
+    'src/app/a\rb.ts',
+    'src/app/a\u2028b.ts',
+  ];
+  const specialItems = parseViolations(
+    'architecture',
+    {
+      exitCode: 1,
+      stdout: '',
+      stderr: targets.map((target) => line('src/core/a.ts', escapeField(target))).join(''),
+    },
+    root,
+  );
+  assert.equal(specialItems.length, targets.length);
+  assert.equal(new Set(specialItems.map((item) => item.hash)).size, targets.length);
+  for (const item of specialItems) {
+    assert.equal(/[\r\n\u2028\u2029]/.test(item.label), false);
+  }
+
+  const specialFiles = parseViolations(
+    'architecture',
+    {
+      exitCode: 1,
+      stdout: '',
+      stderr:
+        line(escapeField('src/core/a\nb.ts'), 'src/app/index.ts') +
+        line(escapeField('src/core/a\\nb.ts'), 'src/app/index.ts'),
+    },
+    root,
+  );
+  assert.equal(specialFiles.length, 2);
+  assert.notEqual(specialFiles[0]?.hash, specialFiles[1]?.hash);
+  assert.equal(
+    specialFiles.every((item) => !item.label.includes('\n')),
+    true,
+  );
+
+  const backslashItems = parseViolations(
+    'architecture',
+    {
+      exitCode: 1,
+      stdout: '',
+      stderr:
+        line(escapeField('src/core/c\\d.ts'), 'src/app/one.ts') +
+        line(escapeField('src/core/c/d.ts'), 'src/app/one.ts'),
+    },
+    root,
+  );
+  assert.equal(backslashItems.length, 2);
+  assert.notEqual(backslashItems[0]?.hash, backslashItems[1]?.hash);
+  assert.equal(backslashItems[0]?.label.startsWith('src/core/c\\d.ts:3:5:'), true);
+  assert.equal(backslashItems[1]?.label.startsWith('src/core/c/d.ts:3:5:'), true);
+
+  const validLine = line('src/core/a.ts', 'src/app/index.ts');
+  for (const stderr of [
+    'architecture: Cannot read config\n',
+    `${validLine}src/core/b.ts:4:1: architecture rule "core-is-independent" forbids trailing\\\n`,
+    `${validLine}src/core/b.ts:4:1: architecture rule "Bad Rule" forbids src/app/x.ts\n`,
+    `${validLine}src/core/b.ts:4:1: architecture rule broken output\n`,
+  ]) {
+    assert.throws(
+      () => parseViolations('architecture', { exitCode: 1, stdout: '', stderr }, root),
+      (error: unknown) => hasErrorCode(error, 'ratchet-tool-failed'),
+    );
+  }
 });
 
 test('ratchetExtractorCommand and wrapper command helpers are deterministic', () => {
@@ -538,7 +668,7 @@ test('upgrade switches enforce -> ratchet -> enforce cleanly and promotes pendin
   assert.deepEqual(auditProject(root).summary, { errors: 0, warnings: 0, info: 0 });
 });
 
-test('wrapper script hashes match core extractors for tsc, no-empty-catch, prettier and oxlint', (t) => {
+test('wrapper script hashes match core extractors for tsc, no-empty-catch, prettier, oxlint, and architecture', (t) => {
   const root = makeTypeScriptProject(t);
   const wrapperContent = typescriptAdapter
     .template('ts/ratchet-wrapper')
@@ -616,13 +746,26 @@ test('wrapper script hashes match core extractors for tsc, no-empty-catch, prett
       extra: '',
       regex: /./,
     },
+    {
+      extractor: 'architecture' as const,
+      exitCode: 1,
+      stdout: '',
+      stderr:
+        'src/core/foo.ts:3:5: architecture rule "core-is-independent" forbids src/app/a b.ts\n' +
+        'src/core/baz.ts:1:1: architecture rule "core-is-independent" forbids src/app/a\\nb.ts\n' +
+        'src/core/c\\\\d.ts:2:1: architecture rule "core-is-independent" forbids src/app/other.ts\n',
+      extra:
+        'src/core/bar.ts:8:1: architecture rule "core-is-independent" forbids src/app/new.ts\n',
+      regex: /src\/app\/new\.ts/,
+    },
   ];
 
   for (const fixture of fixtures) {
-    const body =
-      fixture.extractor === 'no-empty-catch'
-        ? `process.stderr.write(${JSON.stringify(fixture.stderr)}); process.exit(1);\n`
-        : `process.stdout.write(${JSON.stringify(fixture.stdout)}); process.exit(${fixture.exitCode});\n`;
+    const usesStderr =
+      fixture.extractor === 'no-empty-catch' || fixture.extractor === 'architecture';
+    const body = usesStderr
+      ? `process.stderr.write(${JSON.stringify(fixture.stderr)}); process.exit(1);\n`
+      : `process.stdout.write(${JSON.stringify(fixture.stdout)}); process.exit(${fixture.exitCode});\n`;
     writeFileSync(join(root, stubPath), body);
 
     const parsed = parseViolations(
@@ -667,10 +810,9 @@ test('wrapper script hashes match core extractors for tsc, no-empty-catch, prett
     assert.equal(pass.exitCode, 0, `${fixture.extractor} parity failed: ${pass.stderr}`);
 
     if (fixture.extra.length > 0) {
-      const nextBody =
-        fixture.extractor === 'no-empty-catch'
-          ? `process.stderr.write(${JSON.stringify(fixture.stderr + fixture.extra)}); process.exit(1);\n`
-          : `process.stdout.write(${JSON.stringify(fixture.stdout + fixture.extra)}); process.exit(${fixture.exitCode});\n`;
+      const nextBody = usesStderr
+        ? `process.stderr.write(${JSON.stringify(fixture.stderr + fixture.extra)}); process.exit(1);\n`
+        : `process.stdout.write(${JSON.stringify(fixture.stdout + fixture.extra)}); process.exit(${fixture.exitCode});\n`;
       writeFileSync(join(root, stubPath), nextBody);
       const failRun = runCommand(root, wrapArgs);
       assert.equal(failRun.exitCode, 1, `${fixture.extractor} extra violation not caught`);

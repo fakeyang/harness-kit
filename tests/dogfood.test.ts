@@ -20,12 +20,52 @@ const CONTEXT_NAMES = ['pnpm-enforce', 'npm-report', 'pnpm-ratchet'] as const;
 
 const TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
   'ts/ratchet-wrapper': {
-    version: 2,
-    sha256: 'ad826ed3b6177be8a4e0b2d8b4352143d431cdabaf80199e6b91df1868a63793',
+    version: 3,
+    sha256: '3aa7604d190127af776df0f679a1e17ff7ff3ae3d9fbadd49cf244acd6390603',
+  },
+  'ts/architecture-config': {
+    version: 1,
+    sha256: 'c6c3aea11679aaca9f436973c5ca308131dffe5e6758f52fb544b443e42d51e1',
+  },
+  'ts/architecture': {
+    version: 1,
+    sha256: '1d1e35217c664890ed25df9b33c85353b1df6fdefc76d58633dc3aa1220cc0f1',
+  },
+  'ts/architecture-fixture-config': {
+    version: 1,
+    sha256: '9fc3af8ab7bb5bc8f3cc48ade3c7db05acf78fd8749fec2adda5c8d5ffc13f33',
+  },
+  'ts/architecture-good-core': {
+    version: 1,
+    sha256: 'b25518e7c7dd97839c0d9a0b1d015bd44832fb5f6eeea0d827844bdaf33184f5',
+  },
+  'ts/architecture-good-app': {
+    version: 1,
+    sha256: '2e9ef7a1846a72c17c49c9f51daf52fd357dce42f55a7c796abbcbf2b0fbdb85',
+  },
+  'ts/architecture-bad-core': {
+    version: 1,
+    sha256: '6a704405163734e65c4f9a37ec041e6b9809752d60124ce78c803ae4b2f1b727',
+  },
+  'ts/architecture-bad-app': {
+    version: 1,
+    sha256: '6b6552d8bb3b616412428ac17de040bba231f80091b432d2c86fee7f60fb2cad',
+  },
+  'ts/no-explicit-any-config': {
+    version: 1,
+    sha256: '31824c84c194e90d122e8df9454bc9098a5854c57dd56bc93bc81e5b4e4707c8',
+  },
+  'ts/no-explicit-any-good': {
+    version: 1,
+    sha256: 'c55e704c5b9fd7a02e4c405a694e8561674fa23c680751ced8e33be6aadceab3',
+  },
+  'ts/no-explicit-any-bad': {
+    version: 1,
+    sha256: 'af3b4f402d917c985f8d66065a39de6290e16f0f7560abb7021a975b73a7e481',
   },
   'repo/agents-md': {
     version: 1,
-    sha256: '089b1a86b41af1e7e0443806a921f8b7ede22c9434393c18812aedb7ac7592e9',
+    sha256: '0dde56c0e8bb51c47a738d9ce74ad474edb3d4c47cc589bd380f179dbcfce671',
   },
   'repo/pr-template': {
     version: 1,
@@ -188,16 +228,16 @@ const TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
     sha256: 'b2e55ae274ee0d3d4639c1a355fd35a64e3f46941bee521ac8adfbbff83889f4',
   },
   'ts/pre-commit': {
-    version: 3,
-    sha256: 'e13d290b1f22845e350f68240afe67af969d10be725390abdc7657a0023cd0f9',
+    version: 4,
+    sha256: 'e1255421650a5be484a19d5213b804ad1e2cf5831b78aa5f94777b8dd429e5b0',
   },
   'ts/pre-push': {
-    version: 4,
-    sha256: '0ac97f89cf2a061abe07449628349b4492997534f68fe6448941b96bbb0f768f',
+    version: 5,
+    sha256: '42c86eaeb256356ca2723535d1e1585c5e2684e5c4f3a67fe3acba843529853f',
   },
   'ts/ci': {
-    version: 5,
-    sha256: '447fb8ae82f94a02c1a16de20fc5a9c60d5974df54a67c9ce53cce25f5dd4152',
+    version: 7,
+    sha256: 'c5c2ed8454cae887610b667fbf9920b0203e97dbb3055f6562c434e7d03308b8',
   },
 };
 
@@ -205,12 +245,52 @@ const YARN_BUN_CONTEXT_NAMES = ['yarn-enforce', 'yarn1-enforce', 'bun-enforce'] 
 
 const YARN_BUN_TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
   'ts/ratchet-wrapper': {
-    version: 2,
-    sha256: '3c04b53489ea8dcedb5f25ccff5ba70e0ce3b03015286e139eb407b4f6fc74fe',
+    version: 3,
+    sha256: '3eedcf56a64e276d3a8e5dd96ac6da8909bde07e6b4263590cd2b9dfb8eb53f3',
+  },
+  'ts/architecture-config': {
+    version: 1,
+    sha256: 'bdc7a8d0e9edb39026efc0e2c44c904dfde33a632d844db844dc8d8997b868b7',
+  },
+  'ts/architecture': {
+    version: 1,
+    sha256: '430d8677c64a250899137b338f70aad28e9d3a97d4b91aef6e35e08939e8c7cf',
+  },
+  'ts/architecture-fixture-config': {
+    version: 1,
+    sha256: 'e22e7b1635e18ee07b9f145b0b652788489e77caacd48631cfb51444abe2f130',
+  },
+  'ts/architecture-good-core': {
+    version: 1,
+    sha256: '9eb7df0fa16d9fcf455c9a3c3c9489aa150b2dd85fa0180145e37d756b405412',
+  },
+  'ts/architecture-good-app': {
+    version: 1,
+    sha256: '3bd34b66be9b6f1a2917f833107fcb34ce79d367da8d35ec3e238dd0846181e3',
+  },
+  'ts/architecture-bad-core': {
+    version: 1,
+    sha256: 'e5d4928b1f300cadf21918005762475c1def5abd230bc757b707ce7403d24250',
+  },
+  'ts/architecture-bad-app': {
+    version: 1,
+    sha256: '08cc074788f24b092a6cefc54bb89fc3027ad195c81e0c7fd5127d7d325e0911',
+  },
+  'ts/no-explicit-any-config': {
+    version: 1,
+    sha256: '88c3a8f5088de1ea5e84542bbf6448ae07b311f1e49ddd6316d3b6a88a05c9df',
+  },
+  'ts/no-explicit-any-good': {
+    version: 1,
+    sha256: '5ba4cb92327c73bfbfcdd3a44493cefdd8b8a87e756d5c3a1ec5095f773ec756',
+  },
+  'ts/no-explicit-any-bad': {
+    version: 1,
+    sha256: '0cb790b8efcebcf632619018a9e4f6f1fd4a51b987600693785dfc113df9a1ed',
   },
   'repo/agents-md': {
     version: 1,
-    sha256: '3a658b51e53c26dc8b593583369d33d0b021addfcee770d444d9586566e83949',
+    sha256: '83e85b3b028c1b630bd14658acc15d4e2fa6c58bd64d72735bcae3c3c2cbbc83',
   },
   'repo/pr-template': {
     version: 1,
@@ -373,16 +453,16 @@ const YARN_BUN_TEMPLATE_PINS: Record<string, { version: number; sha256: string }
     sha256: '347f05375100cc9a5808ba5051d0a83f1f25b27aad2dcb1d9bdf512ff041d61b',
   },
   'ts/pre-commit': {
-    version: 3,
-    sha256: '0fab9d66e3c377310f0c0439ce99e069cff964dc2138b90c178552cb85377f6e',
+    version: 4,
+    sha256: '0833114627e08ae76a70d53749bc01435d8b3066279652eaa0cf84d7553d0016',
   },
   'ts/pre-push': {
-    version: 4,
-    sha256: '06d03365cb25a556243daa3124ce021b2b0939248ea7cf839c5443ffda3004ba',
+    version: 5,
+    sha256: 'eb4e9f83e8155cceb7ecf6f951944981c401c9f7d20bda7dbe97fa990200abfa',
   },
   'ts/ci': {
-    version: 5,
-    sha256: '091c7e920406471fb9e576fc482385851bdda7e2044444d49b776b56de6e6142',
+    version: 7,
+    sha256: 'a2ddf0f12b2ead3267f013bd81af78e2fc444c912dab5893dc172b7ebad5914c',
   },
 };
 
