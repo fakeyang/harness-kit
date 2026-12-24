@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { auditProject } from '../src/app/audit.ts';
@@ -11,7 +12,7 @@ import { readManifest } from '../src/core/manifest.ts';
 import { typescriptAdapter } from '../src/adapters/typescript/adapter.ts';
 import { TOOL_VERSION } from '../src/core/types.ts';
 import test from 'node:test';
-import { hasErrorCode, makeTypeScriptProject } from './helpers.ts';
+import { PROJECT_ROOT, hasErrorCode, makeTypeScriptProject } from './helpers.ts';
 
 test('upgrade updates safe files and creates a sidecar for modified files', (t) => {
   const root = makeTypeScriptProject(t);
@@ -923,4 +924,78 @@ test('add preserves pendingMode wiring on an already-merged stage file with no s
   assert.equal(typecheck?.pendingMode, undefined);
   const audit = auditProject(root);
   assert.equal(audit.summary.errors, 0, JSON.stringify(audit.findings));
+});
+
+function runUpgradeCli(root: string, args: string[]) {
+  const result = spawnSync(
+    process.execPath,
+    [join(PROJECT_ROOT, 'src', 'cli', 'main.ts'), 'upgrade', '--root', root, '--json', ...args],
+    { encoding: 'utf8' },
+  );
+  assert.equal(result.error, undefined);
+  assert.equal(result.signal, null);
+  return result;
+}
+
+test('upgrade --apply exits non-zero on post-apply audit errors including no-op and ratchet states', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root);
+
+  const cleanNoop = runUpgradeCli(root, ['--apply']);
+  assert.equal(cleanNoop.status, 0, cleanNoop.stderr);
+  const cleanNoopJson = JSON.parse(cleanNoop.stdout) as {
+    applied: { applied: string[]; audit: { summary: { errors: number } } } | null;
+  };
+  assert.notEqual(cleanNoopJson.applied, null);
+  assert.deepEqual(cleanNoopJson.applied?.applied, []);
+  assert.equal(cleanNoopJson.applied?.audit.summary.errors, 0);
+
+  const ratchetApply = runUpgradeCli(root, ['--ratchet', 'ts/lint', '--apply']);
+  assert.equal(ratchetApply.status, 1, ratchetApply.stderr || ratchetApply.stdout);
+  const ratchetJson = JSON.parse(ratchetApply.stdout) as {
+    applied: {
+      audit: {
+        summary: { errors: number };
+        findings: Array<{ severity: string; code: string }>;
+      };
+    } | null;
+  };
+  assert.notEqual(ratchetJson.applied, null);
+  assert.ok((ratchetJson.applied?.audit.summary.errors ?? 0) > 0);
+  const errorCodes = (ratchetJson.applied?.audit.findings ?? [])
+    .filter((f) => f.severity === 'error')
+    .map((f) => f.code);
+  assert.ok(errorCodes.length > 0);
+  assert.ok(
+    errorCodes.every((code) => code === 'baseline-missing'),
+    `expected only baseline-missing errors, got: ${errorCodes.join(', ')}`,
+  );
+
+  const dryRun = runUpgradeCli(root, []);
+  assert.equal(dryRun.status, 0, dryRun.stderr);
+
+  const noopRatchet = runUpgradeCli(root, ['--apply']);
+  assert.equal(noopRatchet.status, 1, noopRatchet.stderr);
+  const noopRatchetJson = JSON.parse(noopRatchet.stdout) as {
+    applied: { applied: string[]; audit: { summary: { errors: number } } } | null;
+  };
+  assert.deepEqual(noopRatchetJson.applied?.applied, []);
+  assert.ok((noopRatchetJson.applied?.audit.summary.errors ?? 0) > 0);
+
+  const enforceApply = runUpgradeCli(root, ['--enforce', 'ts/lint', '--apply']);
+  assert.equal(enforceApply.status, 0, enforceApply.stderr || enforceApply.stdout);
+  assert.equal(readManifest(root).constraints.find((c) => c.id === 'ts/lint')?.mode, 'enforce');
+});
+
+test('upgrade --apply exits 0 on report-mode warnings and prints audit summary in text output', (t) => {
+  const root = makeTypeScriptProject(t);
+  initializeProject(root, { report: ['ts/lint'] });
+
+  const result = spawnSync(
+    process.execPath,
+    [join(PROJECT_ROOT, 'src', 'cli', 'main.ts'), 'upgrade', '--root', root, '--apply'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Audit after upgrade: 0 error\(s\), [1-9]\d* warning\(s\)/);
 });
