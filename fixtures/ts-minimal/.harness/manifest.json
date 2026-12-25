@@ -468,7 +468,7 @@
       "templateId": "repo/agents-md",
       "templateVersion": 1,
       "ownership": "seeded",
-      "sha256": "cad1d96067bf45daf53227141cdfadd9c62083d1da4168d18b8e1e7be2212f06"
+      "sha256": "5286011e20601d7d54c4356c9393e7c82fdb9ef37e848dfc70e33777869b574a"
     },
     {
       "path": "scripts/check-agents-md.mjs",
