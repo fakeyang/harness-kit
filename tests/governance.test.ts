@@ -120,13 +120,24 @@ test('minimal defaults to seven including repo/agents-md while governance keeps 
   assert.equal(agentsText.includes('## Product delivery workflow'), false);
   assert.equal(agentsText.includes('## Review workflow'), false);
   for (const phrase of [
-    'Planner',
-    'Generator',
-    'Evaluator',
-    'host AI tool',
-    'unverifiable items must be reported honestly',
+    'development tasks that change code, tests, templates, or generated behavior',
+    'separate Planner, Generator, and Evaluator agents or independent execution contexts',
+    'when it supports them',
+    'Planner may be the main coordinating agent but does not implement the change',
+    'verifiable acceptance criteria',
+    'adds appropriate regression tests',
+    'runs relevant project checks, and reports actual results',
+    'Generator self-checks are not independent acceptance',
+    'fresh, independent, read-only agent',
+    'did not plan or implement the change',
+    'reviews the actual diff',
+    'verifies acceptance criteria with execution evidence',
+    'remain unverified and must not be reported as passed',
+    'Never simulate role separation',
+    'If separate agents are unavailable, run applicable project checks',
+    'independent evaluation was not performed',
     'Agent creation, communication, and tools belong to the host AI tool',
-    'not agent independence',
+    'do not create agents or prove agent independence',
   ]) {
     assert.equal(agentsText.includes(phrase), true, `expected principle text: ${phrase}`);
   }
@@ -136,7 +147,6 @@ test('minimal defaults to seven including repo/agents-md while governance keeps 
     'visualDesign',
     'codeQuality',
     'commit SHA',
-    'unverified',
     '2 rounds',
     'thresholds',
   ]) {
