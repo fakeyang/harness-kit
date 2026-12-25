@@ -28,8 +28,8 @@ const TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
     sha256: 'c6c3aea11679aaca9f436973c5ca308131dffe5e6758f52fb544b443e42d51e1',
   },
   'ts/architecture': {
-    version: 1,
-    sha256: '1d1e35217c664890ed25df9b33c85353b1df6fdefc76d58633dc3aa1220cc0f1',
+    version: 2,
+    sha256: '522f1a673c1adbef2ee98145281d5814ecf0b5d9e83f98d14fec4e730a5d7f60',
   },
   'ts/architecture-fixture-config': {
     version: 1,
@@ -253,8 +253,8 @@ const YARN_BUN_TEMPLATE_PINS: Record<string, { version: number; sha256: string }
     sha256: 'bdc7a8d0e9edb39026efc0e2c44c904dfde33a632d844db844dc8d8997b868b7',
   },
   'ts/architecture': {
-    version: 1,
-    sha256: '430d8677c64a250899137b338f70aad28e9d3a97d4b91aef6e35e08939e8c7cf',
+    version: 2,
+    sha256: 'b5a3d3446557070b5798e6c59570c2525b67f698a6af0882a5c2dc02b629ae82',
   },
   'ts/architecture-fixture-config': {
     version: 1,

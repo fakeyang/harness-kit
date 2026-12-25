@@ -437,6 +437,9 @@ function readConfig(root, path) {
     if (from === '') {
       fail(fromLabel + ' must not resolve to the project root (even through a symlink alias).');
     }
+    if (isOutsideProject(from)) {
+      fail(fromLabel + ' must stay inside the project (even through a symlink alias).');
+    }
     const forbid = rule.forbid.map((entry, forbidIndex) => {
       const forbidLabel = label + '.forbid[' + forbidIndex + ']';
       const directory = toProjectRelative(
@@ -445,6 +448,9 @@ function readConfig(root, path) {
       );
       if (directory === '') {
         fail(forbidLabel + ' must not resolve to the project root (even through a symlink alias).');
+      }
+      if (isOutsideProject(directory)) {
+        fail(forbidLabel + ' must stay inside the project (even through a symlink alias).');
       }
       return directory;
     });
@@ -530,6 +536,10 @@ function escapeDiagnostic(value) {
 
 function isWithin(path, directory) {
   return path === directory || path.startsWith(directory + '/');
+}
+
+function isOutsideProject(directory) {
+  return directory === '..' || directory.startsWith('../') || isAbsolute(directory);
 }
 
 const root = canonicalPath(process.cwd());
@@ -1764,7 +1774,7 @@ export const typescriptTemplates: readonly TemplateDefinition[] = [
   },
   {
     id: 'ts/architecture',
-    version: 1,
+    version: 2,
     description: 'Project-owned dependency-direction check',
     render: () => ARCHITECTURE_CHECK,
   },

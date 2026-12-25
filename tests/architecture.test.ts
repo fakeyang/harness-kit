@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { typescriptAdapter } from '../src/adapters/typescript/adapter.ts';
@@ -419,6 +422,65 @@ test('architecture real script rejects rule directories whose symlink alias reso
     assert.equal(result.exitCode, 1);
     assert.equal(result.stderr.includes(field + ' must not resolve to the project root'), true);
     assert.equal(result.stderr.includes('architecture rule'), false);
+  }
+});
+
+test('architecture real script rejects rule directories whose symlink realpath escapes the project root', (t) => {
+  const root = makeRealScriptProject(t);
+  if (root === undefined) return;
+
+  const outsideDir = mkdtempSync(join(tmpdir(), 'harness-kit-arch-outside-'));
+  t.after(() => rmSync(outsideDir, { recursive: true, force: true }));
+  mkdirSync(join(outsideDir, 'app'), { recursive: true });
+  mkdirSync(join(outsideDir, 'core'), { recursive: true });
+  writeFileSync(join(outsideDir, 'app', 'index.ts'), 'export const outsideApp = 1;\n');
+  writeFileSync(join(outsideDir, 'core', 'probe.ts'), "import '../app/index.ts';\n");
+
+  if (!trySymlink(outsideDir, join(root, 'src', 'outside-link'))) {
+    t.skip('outside directory symlink creation is not permitted');
+    return;
+  }
+  mkdirSync(join(root, 'src', 'app'), { recursive: true });
+  mkdirSync(join(root, 'src', 'core'), { recursive: true });
+
+  const forbidConfig = '.harness/outside-forbid-architecture.json';
+  writeFileSync(
+    join(root, forbidConfig),
+    `${JSON.stringify({
+      version: 1,
+      rules: [{ name: 'outside-forbid', from: 'src/core', forbid: ['src/outside-link'] }],
+    })}\n`,
+  );
+  const forbidResult = runCommand(root, ['node', SCRIPT_PATH, '--config', forbidConfig]);
+  assert.equal(forbidResult.exitCode, 1);
+  assert.equal(
+    forbidResult.stderr.includes(
+      'rules[0].forbid[0] must stay inside the project (even through a symlink alias)',
+    ),
+    true,
+    forbidResult.stderr,
+  );
+  assert.equal(forbidResult.stderr.includes('architecture rule'), false);
+
+  const fromConfig = '.harness/outside-from-architecture.json';
+  writeFileSync(
+    join(root, fromConfig),
+    `${JSON.stringify({
+      version: 1,
+      rules: [{ name: 'outside-from', from: 'src/outside-link', forbid: ['src/app'] }],
+    })}\n`,
+  );
+  for (const targets of [[], ['src/outside-link']]) {
+    const fromResult = runCommand(root, ['node', SCRIPT_PATH, '--config', fromConfig, ...targets]);
+    assert.equal(fromResult.exitCode, 1);
+    assert.equal(
+      fromResult.stderr.includes(
+        'rules[0].from must stay inside the project (even through a symlink alias)',
+      ),
+      true,
+      fromResult.stderr,
+    );
+    assert.equal(fromResult.stderr.includes('architecture rule'), false);
   }
 });
 
