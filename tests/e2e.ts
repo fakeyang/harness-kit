@@ -439,6 +439,74 @@ test(
 
     assertAllSelftestsPass(root, 2);
     assertCleanAudit(root);
+
+    writeFileSync(
+      join(root, 'src', 'catch-explained.ts'),
+      [
+        'try {',
+        "  JSON.parse('{');",
+        '} catch {',
+        '  // 可选配置缺失时使用默认值',
+        '}',
+        'try {',
+        "  JSON.parse('{');",
+        '} catch (error) {',
+        '  /*',
+        '   * Invalid JSON input falls back to defaults; error is intentionally ignored.',
+        '   */',
+        '}',
+        'try {',
+        "  JSON.parse('{');",
+        '} catch {',
+        '  // 5 * 3 scaling factor is intentional',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    const explained = runOk(
+      ['node', 'scripts/check-no-empty-catch.mjs', 'src/catch-explained.ts'],
+      root,
+      120_000,
+    );
+    assert.equal(explained.stderr, '');
+
+    writeFileSync(
+      join(root, 'src', 'catch-empty-comments.ts'),
+      [
+        'try {',
+        "  JSON.parse('{');",
+        '} catch {',
+        '}',
+        'try {',
+        "  JSON.parse('{');",
+        '} catch {',
+        '  // ***',
+        '}',
+        'try {',
+        "  JSON.parse('{');",
+        '} catch {',
+        '  /**/',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    const negative = run(
+      ['node', 'scripts/check-no-empty-catch.mjs', 'src/catch-empty-comments.ts'],
+      root,
+      120_000,
+    );
+    assert.equal(negative.exitCode, 1, negative.stderr);
+    assert.equal(negative.stderr.includes('empty catch block'), true);
+    assert.equal(negative.stderr.match(/empty catch block/g)?.length, 3);
+    const diagnosticLines = negative.stderr.trim().split('\n');
+    assert.equal(diagnosticLines.length, 3, negative.stderr);
+    for (const line of diagnosticLines) {
+      assert.match(
+        line,
+        /^src\/catch-empty-comments\.ts:\d+:\d+: empty catch block\. Handle the error or explain why it is safe to ignore\.$/,
+      );
+    }
+    assertCleanAudit(root);
   },
 );
 
