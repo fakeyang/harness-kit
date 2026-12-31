@@ -288,24 +288,24 @@
     {
       "path": "scripts/check-no-empty-catch.mjs",
       "templateId": "ts/no-empty-catch",
-      "templateVersion": 1,
+      "templateVersion": 2,
       "ownership": "managed",
-      "sha256": "a3e9a4b3e02056130bf913cb9b9b7440328ff5cd69cabfb8ebf899a61a23b1bb",
+      "sha256": "1f7e4aa96b1711fd226f6311bc3a8f1d78b6c25371fc76416da4ce1fc334d336",
       "mode": 493
     },
     {
       "path": ".harness/fixtures/no-empty-catch/good.ts",
       "templateId": "ts/no-empty-catch-good",
-      "templateVersion": 1,
+      "templateVersion": 2,
       "ownership": "managed",
-      "sha256": "804e4c0dbd8a2eeb2ef4f160aa32cdcc64b557e0bc3a6f436077bfe08ef78d82"
+      "sha256": "180da5b516c4337cdf4a16fc6ce0d094e9c3145243dbf9fcce88ec77b886b83d"
     },
     {
       "path": ".harness/fixtures/no-empty-catch/bad.ts",
       "templateId": "ts/no-empty-catch-bad",
-      "templateVersion": 1,
+      "templateVersion": 2,
       "ownership": "managed",
-      "sha256": "75c116d0999b4011e64cec83ac4e9e6c2e8177e9a390187cc969b634764899c3"
+      "sha256": "7c9180bd119bd926f86971740a8d7de0cccec03a33894a0f90c7ac83aaa66a97"
     },
     {
       "path": ".harness/fixtures/lint/good.ts",

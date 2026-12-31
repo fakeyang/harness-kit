@@ -43,13 +43,51 @@ function collectFiles(root) {
   return files;
 }
 
+function hasExplanatoryComment(sourceFile, block) {
+  const text = sourceFile.getFullText();
+  const inner = text.slice(block.getStart(sourceFile) + 1, block.end - 1);
+  const scanner = ts.createScanner(
+    ts.ScriptTarget.Latest,
+    false,
+    ts.LanguageVariant.Standard,
+    inner,
+  );
+
+  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
+    const isLine = token === ts.SyntaxKind.SingleLineCommentTrivia;
+    if (!isLine && token !== ts.SyntaxKind.MultiLineCommentTrivia) {
+      continue;
+    }
+    const comment = scanner.getTokenText();
+    const content = isLine ? comment.slice(2) : comment.slice(2, -2);
+    const body = content
+      .split('\n')
+      .map((line) => {
+        let value = line.trim();
+        while (value.startsWith('*')) {
+          value = value.slice(1).trim();
+        }
+        return value;
+      })
+      .join(' ');
+    if (body.trim().length > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 for (const root of roots) {
   for (const file of collectFiles(root)) {
     const text = readFileSync(file, 'utf8');
     const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
 
     function visit(node) {
-      if (ts.isCatchClause(node) && node.block.statements.length === 0) {
+      if (
+        ts.isCatchClause(node) &&
+        node.block.statements.length === 0 &&
+        !hasExplanatoryComment(sourceFile, node.block)
+      ) {
         const position = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
         failures.push({
           file: relative(process.cwd(), file) || file,

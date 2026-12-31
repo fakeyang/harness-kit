@@ -128,24 +128,24 @@ const TEMPLATE_PINS: Record<string, { version: number; sha256: string }> = {
     sha256: 'dfee6120f10578178c016ff41bc01257effd60e4974e3de0b77916e150913e6c',
   },
   'ts/no-empty-catch': {
-    version: 1,
-    sha256: 'd78d29a41a21a4a179018e6941e4aecdc34cda49c95da400ca5cc166bb542273',
+    version: 2,
+    sha256: '0c0ecf6c8fc894d6bd8a31c2079881eef4c9782e019f59796db5ac0ec8e7690a',
   },
   'ts/no-empty-catch-good': {
-    version: 1,
-    sha256: '7a16d344b21723703417b15b79fcd2e32a6db440d5b08fe09bdec71a6b6ce94a',
+    version: 2,
+    sha256: '5763aa12be5c199d56a6bec21d25816e6879ef97a6a4e5c5620a3f01d83d4220',
   },
   'ts/no-empty-catch-bad': {
-    version: 1,
-    sha256: '621453c6962b10f91eb1744653269d583ea7496d94dbfd3025771af1d3194ee2',
+    version: 2,
+    sha256: 'e1c44315e4ea5f72cc0b64475742920a066979693080d3ebf6cc32fa2c4fb62a',
   },
   'ts/no-unknown-cast': {
     version: 2,
     sha256: 'b6bbe64676e3b1bf0e3390021251a07ca4284308aac883dab677e9592a16b62e',
   },
   'ts/no-unknown-cast-good': {
-    version: 2,
-    sha256: '8118b986a16e43d1baccd7fff2f6798e70014359f9f8bed441e44bf23b815537',
+    version: 3,
+    sha256: 'c6f2f11f78026eeb488ec6910bfaad5342bd181e8f569d868e88d5380bc34940',
   },
   'ts/no-unknown-cast-bad': {
     version: 2,
@@ -353,24 +353,24 @@ const YARN_BUN_TEMPLATE_PINS: Record<string, { version: number; sha256: string }
     sha256: '591f209fc57327db7b824768900c41505c3cfab9fb99008377ac2f5ba5a0c947',
   },
   'ts/no-empty-catch': {
-    version: 1,
-    sha256: '0615a822b18fd8d005c5a03ba573bd9025b1be7b32e3a6a1a664d8f68973addf',
+    version: 2,
+    sha256: '2efb4c76d184e2f91266f5f704bc914418c13a35b8e06efa459fa1e3e3441e90',
   },
   'ts/no-empty-catch-good': {
-    version: 1,
-    sha256: '81d34626fffefc9a25de501785f1c2e25aeb955c5a0f8a167dc8f73912421f42',
+    version: 2,
+    sha256: '9a5c73b730b4082f2ea0c4835acad8e19d0c9c15c670a85e4bb8963fb6e9e554',
   },
   'ts/no-empty-catch-bad': {
-    version: 1,
-    sha256: 'ace202ff7d054d42445a284776f41db20fcb84079e7f7b9526cb7d68d7512936',
+    version: 2,
+    sha256: '51179ec3924c51d5bc30178afa5fedf5eaee9bd06ef5108d0eab9365cb93bcce',
   },
   'ts/no-unknown-cast': {
     version: 2,
     sha256: 'd959706608f695d7da1c6337d028d0b63cb65efa3fc23fac3add06840466b53f',
   },
   'ts/no-unknown-cast-good': {
-    version: 2,
-    sha256: 'd6b54ccbe5cc14edc1c95680aba073cc25767dceefe4324deed4bb4eec54079d',
+    version: 3,
+    sha256: 'ce7d40d9cd88fde18f1b3f168a5a9e56896b6a231993655339976e7f163212e7',
   },
   'ts/no-unknown-cast-bad': {
     version: 2,

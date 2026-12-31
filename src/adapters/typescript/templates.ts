@@ -165,13 +165,51 @@ function collectFiles(root) {
   return files;
 }
 
+function hasExplanatoryComment(sourceFile, block) {
+  const text = sourceFile.getFullText();
+  const inner = text.slice(block.getStart(sourceFile) + 1, block.end - 1);
+  const scanner = ts.createScanner(
+    ts.ScriptTarget.Latest,
+    false,
+    ts.LanguageVariant.Standard,
+    inner,
+  );
+
+  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
+    const isLine = token === ts.SyntaxKind.SingleLineCommentTrivia;
+    if (!isLine && token !== ts.SyntaxKind.MultiLineCommentTrivia) {
+      continue;
+    }
+    const comment = scanner.getTokenText();
+    const content = isLine ? comment.slice(2) : comment.slice(2, -2);
+    const body = content
+      .split('\\n')
+      .map((line) => {
+        let value = line.trim();
+        while (value.startsWith('*')) {
+          value = value.slice(1).trim();
+        }
+        return value;
+      })
+      .join(' ');
+    if (body.trim().length > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 for (const root of roots) {
   for (const file of collectFiles(root)) {
     const text = readFileSync(file, 'utf8');
     const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
 
     function visit(node) {
-      if (ts.isCatchClause(node) && node.block.statements.length === 0) {
+      if (
+        ts.isCatchClause(node) &&
+        node.block.statements.length === 0 &&
+        !hasExplanatoryComment(sourceFile, node.block)
+      ) {
         const position = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
         failures.push({
           file: relative(process.cwd(), file) || file,
@@ -201,11 +239,38 @@ const GOOD_CATCH = `try {
 } catch (error) {
   console.error(error);
 }
+
+try {
+  throw new Error('optional config');
+} catch {
+  // Optional configuration is not present in every environment.
+}
+
+try {
+  throw new Error('optional config');
+} catch (error) {
+  /*
+   * Keep defaults when optional configuration cannot be parsed.
+   * The failure is intentionally ignored here.
+   */
+}
+
+try {
+  throw new Error('rethrow');
+} catch (error) {
+  throw error;
+}
 `;
 
 const BAD_CATCH = `try {
   throw new Error('boom');
 } catch {
+}
+
+try {
+  throw new Error('boom');
+} catch (error) {
+  /* */
 }
 `;
 
@@ -307,6 +372,21 @@ export function parsePayload(input: unknown): Payload | null {
   }
   return null;
 }
+
+function isPayload(value: unknown): value is Payload {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'ok' in value &&
+    typeof value.ok === 'boolean'
+  );
+}
+
+export function parseNarrowedPayload(input: unknown): Payload | null {
+  return isPayload(input) ? { ok: input.ok } : null;
+}
+
+export const satisfiedPayload = { ok: true } satisfies Payload;
 
 const rawText: unknown = 'done';
 export const genericValue = Promise.resolve<unknown>(rawText);
@@ -1732,19 +1812,19 @@ export const typescriptTemplates: readonly TemplateDefinition[] = [
   },
   {
     id: 'ts/no-empty-catch',
-    version: 1,
+    version: 2,
     description: 'Project-owned no-empty-catch check',
     render: () => NO_EMPTY_CATCH,
   },
   {
     id: 'ts/no-empty-catch-good',
-    version: 1,
+    version: 2,
     description: 'Positive fixture for the no-empty-catch check',
     render: () => GOOD_CATCH,
   },
   {
     id: 'ts/no-empty-catch-bad',
-    version: 1,
+    version: 2,
     description: 'Negative fixture for the no-empty-catch check',
     render: () => BAD_CATCH,
   },
@@ -1756,7 +1836,7 @@ export const typescriptTemplates: readonly TemplateDefinition[] = [
   },
   {
     id: 'ts/no-unknown-cast-good',
-    version: 2,
+    version: 3,
     description: 'Positive fixture for the no-unknown-cast check',
     render: () => GOOD_UNKNOWN_CAST,
   },
