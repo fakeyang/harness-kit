@@ -18,6 +18,8 @@ LLM 编码 Agent 很擅长提出看似合理的检查、写出配置文件，但
 - **CLI** 是无模型、确定性的：负责渲染计划、算文件哈希、跑自测夹具、检查磁盘接线，并输出结构化 JSON 计划。
 - **目标项目**拥有每一个生成文件。运行时完全不依赖或 import `harness-kit`；hook 和 CI 直接调用原生工具与项目自有的检查脚本。
 
+放到通用的「需求 → Agent 生成代码 → 原生执行器执行 → 验证器验收 → 反馈修订」循环里——也就是 [Coding2Anything: Code as an Interface for Generation](https://arxiv.org/abs/2612.11844) 综述跨领域讨论的 Coding2Anything 范式——harness-kit 的定位很具体：它不是宿主 Agent 的工具调用支架，而是**项目侧验证器（门禁与检查）及其观测反馈信号的生产者与生命周期治理者**。综述点透的核心区分在这里同样成立：**执行成功（脚本跑完、退出码符合某一类条件）不等于任务验收通过**；验收必须绑定到具体需求与可观测结果。
+
 ## 2. 五条核心不变量
 
 代码里其他所有逻辑，本质上都是这五条不变量的实现。
@@ -43,6 +45,8 @@ LLM 编码 Agent 很擅长提出看似合理的检查、写出配置文件，但
 
 - `smoke` 只证明 `checkCommand` 退出码为 `0`；`audit` 发 `selftest-smoke`（`info`）。
 - `file`（用于 `stages: []` 的纯文件约束）只检查列出的文件存在、是项目根目录内的常规文件、内容非纯空白、`.json` 结尾可解析。`audit` 发 `selftest-file`（`info`），明确说明文件在并不等于业务门禁生效。
+
+正例与反例夹具分别防住两类验收失效：反例防「给假修复发学分」（false credit，包括脚本因路径写错或崩溃而非零退出），正例防「误杀合法替代实现」（false rejection）。本仓库刚落地的 `ts/no-empty-catch` 修复就是现成例子：它的报错和 remediation 都建议开发者说明「为什么忽略是安全的」（`Handle the error, log it, or record why it is safe to ignore.`），如果脚本把纯注释空 catch 也判违规，就会误杀它自己建议的合法写法。现在带非空说明注释的空 catch 放行（正例），空注释或纯星号注释仍拦截（负例），同时报错格式逐字节不变，保证 ratchet 指纹兼容。
 
 ### I3. 工具意图和项目所有权用哈希协调，绝不盲覆盖
 
@@ -163,7 +167,35 @@ Manifest 里的 `checkCommand` **永远是底层检查命令**（即使处于 `r
 
 这里的 manifest 哈希是本地完整性元数据，不是密码学签名：它能拦住误改和常规手改放水，也有「禁止手改 manifest」的规则约束，但挡不住故意同时改基线文件和 manifest 哈希的人。
 
-## 6. 端到端贯穿实例
+## 6. 编辑一致性与验收面
+
+一次修改必须同时满足两组要求：$R_{new}$（本次新需求）和 $R_{keep}$（此前仍有效的既有约束）。[Coding2Anything: Code as an Interface for Generation](https://arxiv.org/abs/2612.11844) 综述（4.2.4 节）引用了 SpreadsheetBench 2 Verified 的一个典型教训：某次提交通过了全部 64 项修改检查，却在 200 项回归检查中失败了 24 项：原本应保持留空的单元格被填上了 `N/A`。根因是 Agent **拿自己的填表计划当作期望状态，只检查计划之外的单元格**，计划本身的错误就成了自检盲区。
+
+harness-kit 已有的机制通过外化约束范围来避免「自检范围来自 Agent 计划」：
+
+- Manifest 把约束清单外化成版本化、哈希保护的声明（`ownership`、`sha256`、`templateVersion`）并存入版本控制，而不是对话里临时列的一张清单。
+- `audit`、`selftest` 和 `resolve` 核对磁盘真实文件、stage 接线和工具输出：`audit` 比对磁盘哈希与 manifest 并验证接线，`selftest` 在正反夹具上执行 `checkCommand`，`resolve` 比较内容哈希并检查磁盘接线，而不是相信 Agent 自己汇报的结论。
+- 已登记的 `ratchet` 基线只减不增：`baseline --apply` 将已有条目与当前指纹做多重集交集、绝不吸收新违规，防止存量违规被新增替换或通过刷新基线洗白。
+
+残余盲区在于：**验收面本身仍可在当次 diff 内被放宽**。在使用 TypeScript 适配器的项目里，验收面包括：
+
+- Lint/typecheck/coverage 配置文件与阈值：`.oxlintrc.json`、`tsconfig.json`、`vitest.config.ts` 等。
+- `scripts/check-*.mjs` 等自研检查脚本，以及 `.harness/` 下的规则配置如 `.harness/architecture.json`。
+- 测试代码及其断言，包括测试被删除、跳过或期望被放宽。
+
+当前代码事实在这个面上存在明确的可见性空隙：
+
+- 本地修改已跟踪的 `managed` 配置时，`audit` 只发 `file-modified` **warning**（不增加 errors，仅 warning 时退出码仍为 0）。修改未跟踪、在磁盘上被跳过的 `seeded` 配置（如项目已有的 `tsconfig.json`）时，因为它不在 `manifest.files` 里，**连哈希 warning 都不发**；修改已跟踪的非 `managed` 文件也只产生 `info` 级的 `file-modified`。
+- Hook 与 CI 只跑原生 `checkCommand`，使用的是修改后的规则/阈值，所以放宽配置后 CI 会真实变绿。Ratchet 包装脚本比对的是违规指纹多重集并校验基线文件哈希等于 `manifest.baseline.sha256`，因此**关掉一条规则让基线违规消失，只会让当前多重集变小，照样通过 ratchet**。
+
+由此落地的交付原则把这项判断交给 Evaluator 与负责人，而不是交给 hook/CI 机械执行：种子 `AGENTS.md` 的 `Delivery principles` 与根 `AGENTS.md` 的工作流要求 Evaluator **把放宽验收面的改动单独列出**（门禁配置/阈值、检查脚本、规则 JSON、削弱或跳过的测试），只有**负责人显式批准**才算验收通过；**CI 绿灯本身不等于批准放宽门禁**。`audit` 的 `file-modified` warning 保留为该审阅的可见线索；同时这条原则仍是交付建议，而不是由工具强制的多 Agent 交互协议。
+
+针对这个边界，另外两种替代方案被明确放弃：
+
+- **让 hook/CI 去跑 `harness-kit audit`，或在 CI 里锁死这些配置哈希。** 让 hook/CI 调 `harness-kit` 违反 I1：目标项目的门禁会依赖 harness-kit 运行时，卸载后无法干净原生运行。在 CI 锁死配置哈希违反 I3：配置归项目所有，负责人有权有意调阈值，而 `tsconfig.json` 等 `seeded` 文件的设计初衷就是归项目所有。而且文本层面的哈希比对无法区分「负责人有意调整」与「Agent 为过门禁偷改」。
+- **把验收面改动做成 hook/CI 的硬性机械阻断。** 合法规则或阈值演进需要人判断意图，硬性阻断只会逼出绕过手段。把审阅责任交给独立只读 Evaluator 加负责人显式批准（同时保留 `audit` warning 可见性）比机械锁哈希更稳，也守住了 I1 与 I3 的边界。
+
+## 7. 端到端贯穿实例
 
 假设一个老 pnpm TypeScript 仓库有 40 个存量 Oxlint 报错，负责人想上 lint 门禁但不想一上来卡死开发。
 
@@ -176,7 +208,7 @@ Manifest 里的 `checkCommand` **永远是底层检查命令**（即使处于 `r
 7. **模板升级撞上本地改动**：之后 harness-kit 新版本把 `.oxlintrc.json` 模板版本升了 1。`upgrade` 检查 `.oxlintrc.json` 哈希：如果负责人定制过，就提 `merge` 生成 `.oxlintrc.json.new`——绝不覆盖。只有完成真实合并并跑完 `resolve`，`templateVersion` 才会前进。
 8. **替代路径：ratchet 治存量**：负责人也可以不走第 2 步的 `report`，改用 `init --constraints ts/lint --ratchet ts/lint`，装完依赖后执行 `harness-kit baseline --apply` 快照当前指纹。此后 hook 跑包装脚本，拦截任何新增 lint 错误，同时容忍基线里的 40 条旧账。团队每月修掉一批旧错后跑 `baseline --apply` 收缩基线；归零后用 `upgrade --enforce ts/lint --apply` 切全阻断（这一步同时清掉 `manifest.baseline`）。
 
-## 7. 刻意做的取舍与被否掉的方案
+## 8. 刻意做的取舍与被否掉的方案
 
 - **为什么不造约束 DSL 或规则解释器？** DSL 会笨拙地重造一遍各原生工具，还把项目锁死在 harness-kit 上。Native-first 限制了通用表达力，但换来的是生成物里每个检查都是仓库里任何人都能读懂、直接运行的普通脚本。
 - **为什么 `upgrade` 从不自动加新约束？** 约束会改变项目的构建契约和包依赖。目录新增的条目只放在可选的 `suggestions` 里、通过 `add` 显式引入，升级工具版本绝不会悄悄给 CI 塞新步骤。
@@ -188,7 +220,7 @@ Manifest 里的 `checkCommand` **永远是底层检查命令**（即使处于 `r
 - **为什么推荐独立角色，却不定义多 Agent 交互协议？** 多 Agent 编排、消息传递、agent 创建、工具能力供给（如浏览器）和评价方式都高度依赖宿主环境并随宿主 AI 工具演进。对适用的开发任务，harness-kit 推荐在宿主支持时使用不同 Agent 或独立执行上下文承担 Planner、Generator、Evaluator，否则同一 agent 很容易把顺序角色扮演误当成独立验收。没有采用强制 JSON 契约 schema、固定 commit SHA 握手、硬性轮次上限或驱动选择，是因为那会把某一种宿主工作流强加给下游项目，把语义协作变成脆弱的机械仪式。因此 harness-kit 推荐工作流，但不提供、不强制、不验证宿主编排；它仍约束工程产物与代码质量，agent 沟通、工具与评价方式归宿主 AI 工具负责。
 - **为什么 `AGENTS.md` 种子简短的 `Delivery principles`，又为什么放进默认 `minimal`？** 种子原则让独立角色推荐可执行：Planner 可作为主协调 agent 但不实现；Generator 交付一个连贯且有适当回归测试的改动并报告真实检查结果，自检明确不算独立验收；未参与规划和实现的 fresh、独立、只读 Evaluator 根据实际 diff 与执行证据验收。评价失败必须返工复验，无证据验收项保持未验证而不能报告通过，不得模拟角色分离；宿主没有独立 agent 时仍运行适用检查，并明确披露未执行独立评价。这些是交付建议，不是消息协议。hook、CI 和 harness-kit 检查生成物并运行项目检查；它们不能创建 agent 或证明独立性（I2），模板文本断言也只证明文件里写了这些指令。`repo/agents-md` 留在默认 `minimal`（零新增 npm 包）让新项目自带共同约定起点，纯文件 `repo/*` 治理模板仍可选。又由于 `AGENTS.md` 是 `seeded`、升级处置仅为 `notify-only`，`repo/agents-md` 模板版本保持 `1`，避免给老项目留下消不掉的 `template-update-available` 警告。
 
-## 8. 各关注点对应的代码位置
+## 9. 各关注点对应的代码位置
 
 | 关注点                                         | 代码位置                                 |
 | ---------------------------------------------- | ---------------------------------------- |

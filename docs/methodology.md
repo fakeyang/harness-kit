@@ -18,6 +18,8 @@ An LLM coding agent is good at proposing plausible checks and writing config fil
 - The **CLI** is deterministic and model-free. It renders plans, computes file hashes, verifies fixtures, checks wiring, and produces structured JSON plans.
 - The **target project** owns every generated file. Nothing imports or runs `harness-kit` at runtime; hooks and CI invoke native tools and small project-owned scripts directly.
 
+In the general generation loop of _requirement -> agent-generated code -> native executor execution -> verifier acceptance -> feedback revision_ — the Coding2Anything paradigm discussed across domains in [Coding2Anything: Code as an Interface for Generation](https://arxiv.org/abs/2612.11844) — harness-kit's position is specific: it is not the host agent's tool-calling scaffold, but the **producer and lifecycle governor of project-side verifiers (gates and checks) and their observational feedback signals**. The survey's core distinction applies directly here: **execution success (a script finishes and exits with a qualifying exit code) is not task acceptance**; acceptance must bind to the concrete requirement and observable results.
+
 ## 2. Five core invariants
 
 Everything else in the code is an implementation of five invariants.
@@ -43,6 +45,8 @@ Two weaker modes are reported honestly rather than disguised as proof:
 
 - `smoke` only proves `checkCommand` exits `0`; `audit` emits `selftest-smoke` (`info`).
 - `file` (for `stages: []` pure-file constraints) only proves listed files exist, are non-whitespace regular files inside root, and parse as JSON for `.json` paths. `audit` emits `selftest-file` (`info`) to state plainly that file presence does not prove a business gate.
+
+Positive and negative fixtures guard against two distinct acceptance failures: negative fixtures prevent **false credit** (giving credit to a fake fix, including a script that exits non-zero only from a wrong path or a crash), while positive fixtures prevent **false rejection** (failing a legitimate alternative implementation). The `ts/no-empty-catch` fix in this repository illustrates why both are needed: its diagnostic and remediation advise developers to explain why ignoring an error is safe (`Handle the error, log it, or record why it is safe to ignore.`), so a script that flags a pure-comment catch block false-rejects the exact writing style its own remediation recommends. Now a catch with a non-empty explanatory comment passes (positive fixture) while empty or star-only comments still fail (negative fixture), and the diagnostic format stays byte-identical so ratchet fingerprints remain compatible.
 
 ### I3. Tool intent and project ownership are reconciled by hashes, never by blind overwrites
 
@@ -164,7 +168,35 @@ For legacy projects, `ratchet` sits between `report` (non-blocking visibility) a
 
 Manifest hashes here are local integrity metadata, not cryptographic signatures: they stop accidental edits and routine hand-patching, and forbid hand-editing the manifest by rule, but do not protect against a user deliberately rewriting both baseline and manifest hashes.
 
-## 6. Worked end-to-end example
+## 6. Edit consistency and the acceptance surface
+
+Every change must satisfy two requirement sets at once: $R_{new}$, the new requirement of the current task, and $R_{keep}$, the pre-existing constraints that still hold. [Coding2Anything: Code as an Interface for Generation](https://arxiv.org/abs/2612.11844) (section 4.2.4) gives a typical lesson from SpreadsheetBench 2 Verified: one submission passed all 64 modification checks, yet failed 24 of the 200 regression checks by inserting `N/A` into cells that should have stayed empty. The root cause was that the agent **used its own fill plan as the expected state and restricted its preservation check to cells outside that plan** — so an error in the plan itself became a blind spot in self-checking.
+
+harness-kit already externalizes the constraint scope so verification does not come from the agent's plan:
+
+- The manifest turns the constraint list into versioned, hash-protected declarations (`ownership`, `sha256`, `templateVersion`) stored in version control, rather than an ad-hoc checklist inside the conversation.
+- `audit`, `selftest`, and `resolve` check real files on disk, stage wiring, and tool output: `audit` compares disk hashes against the manifest and verifies stage wiring, `selftest` runs `checkCommand` on positive and negative fixtures, and `resolve` compares content hashes and checks on-disk wiring instead of trusting what an agent reports.
+- Recorded `ratchet` baselines only shrink: `baseline --apply` intersects existing entries with current fingerprints and never absorbs new violations, preventing existing violations from being swapped out or laundered through baseline churn.
+
+The residual blind spot is that **the acceptance surface itself can still be relaxed within the current diff**. In a project using the TypeScript adapter, that surface covers:
+
+- Lint/typecheck/coverage config files and thresholds: `.oxlintrc.json`, `tsconfig.json`, `vitest.config.ts`, and similar files.
+- Project-owned check scripts such as `scripts/check-*.mjs` and gate rule configs under `.harness/` such as `.harness/architecture.json`.
+- Test code and its assertions, including deleted or skipped tests and loosened expectations.
+
+Current code behavior leaves specific gaps on that surface:
+
+- Locally modifying a tracked `managed` config makes `audit` emit only a `file-modified` **warning** (errors do not increase, and warnings alone exit 0). Modifying an untracked `seeded` config skipped on disk (such as a pre-existing `tsconfig.json`) produces **no hash warning at all** because it is absent from `manifest.files`; a modified tracked non-`managed` file yields only an `info` `file-modified` finding.
+- Hooks and CI run only the native `checkCommand`, which reads the edited rules and thresholds, so relaxing a gate config makes CI genuinely green. The ratchet wrapper compares violation-fingerprint multisets and checks the baseline file hash against `manifest.baseline.sha256`, so **disabling a rule to make baselined violations disappear shrinks the current multiset and passes ratchet**.
+
+The shipped delivery principle therefore places this judgment on the Evaluator and the owner rather than on hook/CI machinery: the seeded `AGENTS.md` Delivery principles and root `AGENTS.md` workflow require the Evaluator to **list acceptance-surface relaxations separately** (gate settings, check scripts, rule configs, and weakened or skipped tests) and accept them only with the **owner's explicit approval**; **a green CI run alone is not approval to relax a gate**. The `audit` `file-modified` warning stays as visible evidence for that review, and the principle remains a delivery recommendation rather than a harness-enforced multi-agent protocol.
+
+Two alternative designs were rejected for this boundary:
+
+- **Running `harness-kit audit` inside hooks/CI or locking config hashes in CI.** Calling `harness-kit` from hooks or CI breaks I1: target gates would depend on the harness-kit runtime and lose clean native removal. Locking config hashes in CI breaks I3: projects own their configs, owners are entitled to adjust thresholds intentionally, and `seeded` files such as `tsconfig.json` exist precisely to belong to the project. A text-level hash check also cannot distinguish an intentional owner change from an agent cheating to pass a gate.
+- **Blocking acceptance-surface edits mechanically in hooks or CI.** Legitimate rule or threshold evolution needs human judgment about intent, and a rigid block mainly pushes people and agents toward workarounds. Assigning this review to an independent read-only Evaluator plus explicit owner approval (with `audit` warnings kept visible) is a sturdier boundary than mechanical hash blocking and still preserves I1 and I3.
+
+## 7. Worked end-to-end example
 
 Suppose a legacy pnpm TypeScript repo has 40 existing Oxlint errors and the owner wants lint gating without blocking work immediately.
 
@@ -177,7 +209,7 @@ Suppose a legacy pnpm TypeScript repo has 40 existing Oxlint errors and the owne
 7. **Template update vs local edit**: A later harness-kit release bumps `.oxlintrc.json` template version. `upgrade` checks the `.oxlintrc.json` hash: if the owner customized it, it proposes `merge` to `.oxlintrc.json.new` — never an overwrite. Only after `resolve` does `templateVersion` advance (when the merge was real).
 8. **Legacy debt alternative**: Instead of step 2's `report` rollout, owner can choose `init --constraints ts/lint --ratchet ts/lint`, run the suggested package install, then `harness-kit baseline --apply` to snapshot current fingerprints. Hook runs the wrapper and blocks any new lint error while tolerating the 40 baseline ones. Each month the team fixes old errors and runs `baseline --apply` to shrink the baseline; when it reaches 0 they switch with `upgrade --enforce ts/lint --apply` (which also clears `manifest.baseline`).
 
-## 7. Deliberate trade-offs and rejected alternatives
+## 8. Deliberate trade-offs and rejected alternatives
 
 - **Why no constraint DSL or rule interpreter?** A DSL re-creates every native tool badly and locks projects to harness-kit. Native-first limits what the tool can express generically, but every generated check is a normal repo script anyone can read and run.
 - **Why does `upgrade` never add new constraints automatically?** Constraints change a project's build contract and package requirements. New catalog entries are opt-in `suggestions` applied through `add`, so adopting a new tool release never silently adds CI steps.
@@ -189,7 +221,7 @@ Suppose a legacy pnpm TypeScript repo has 40 existing Oxlint errors and the owne
 - **Why recommend independent roles without defining a multi-agent interaction protocol?** Multi-agent orchestration, message passing, agent creation, tool provisioning (such as browsers), and evaluation methodology are host-specific and evolve with the host AI tool. harness-kit recommends separate Planner, Generator, and Evaluator agents or independent execution contexts for applicable development tasks when the host supports them, because otherwise one agent can mistake sequential role-playing for independent acceptance. A mandatory JSON contract schema, commit-SHA handshake, fixed round cap, or driver choice was not chosen because it would hard-code one host's workflow into downstream projects and turn semantic collaboration into brittle ceremony. harness-kit therefore recommends the workflow but does not provide, require, or verify orchestration; it still constrains engineering artifacts and code quality, while the host owns agent communication, tools, and evaluation methods.
 - **Why does `AGENTS.md` seed short `Delivery principles`, and why is it in default `minimal`?** The seeded principles make the independent-role recommendation actionable: Planner may coordinate as the main agent but does not implement; Generator makes one coherent, appropriately tested change and reports real check results, with self-checks explicitly excluded from independent acceptance; a fresh, independent, read-only Evaluator that did not plan or implement reviews the actual diff and execution evidence. Failed evaluation requires rework and re-verification, criteria without supporting evidence remain unverified rather than passed, role separation must not be simulated, and hosts without separate agents run applicable checks while disclosing that independent evaluation was not performed. These are delivery recommendations, not message protocols. Hooks, CI, and harness-kit check generated artifacts and run project checks; they cannot create agents or prove independence (I2), and template text assertions only check that the instructions exist. `repo/agents-md` stays in default `minimal` (zero added npm packages) so new projects get a shared starting point for project conventions; pure-file `repo/*` governance files remain opt-in. Because `AGENTS.md` is `seeded` with `notify-only` upgrade disposition, `repo/agents-md` template version stays `1` to avoid unresolvable `template-update-available` warnings on existing projects.
 
-## 8. Where each concern lives in code
+## 9. Where each concern lives in code
 
 | Concern                                                          | Location                                 |
 | ---------------------------------------------------------------- | ---------------------------------------- |
