@@ -1083,6 +1083,7 @@ ${checkLines.join('\n')}
 - Never simulate role separation or present one agent's role-playing as independent evaluation.
 - If separate agents are unavailable, run applicable project checks and explicitly report that independent evaluation was not performed.
 - If work does not converge, bring the issue back to the user. Agent creation, communication, and tools belong to the host AI tool.
+- Evaluator must distinguish passing checks from an unrelaxed acceptance contract: when a diff relaxes gate settings (lint, typecheck, or coverage rules or their threshold settings, check scripts such as scripts/check-*.mjs, or rule configs under .harness/ such as architecture.json) or weakens tests (deleting or skipping tests, loosening assertions), Evaluator must list those changes separately and they pass only with the owner's explicit approval, because a green CI run alone is not approval to relax a gate.
 - harness-kit, hooks, and CI check artifacts and code checks; they do not create agents or prove agent independence.
 `;
 }

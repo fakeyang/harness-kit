@@ -137,6 +137,9 @@ test('minimal defaults to seven including repo/agents-md while governance keeps 
     'If separate agents are unavailable, run applicable project checks',
     'independent evaluation was not performed',
     'Agent creation, communication, and tools belong to the host AI tool',
+    'unrelaxed acceptance contract',
+    "owner's explicit approval",
+    'a green CI run alone is not approval to relax a gate',
     'do not create agents or prove agent independence',
   ]) {
     assert.equal(agentsText.includes(phrase), true, `expected principle text: ${phrase}`);
